@@ -13,13 +13,13 @@ The [README](../README.md) is for parents who deploy with the button. This page 
 
 ## Writes
 
-Tools that change Wilma use `@wilm-ai/wilma-client/write`, the same code as WilmAI Home. Each is a pair: a form tool that reads Wilma's own form and changes nothing, then a send tool. The send tool reads the form again and posts it only if the call names what the user agreed to: the time slot's start, or the day the absence report is for and one of the school's reasons. Otherwise it answers "Nothing was sent to Wilma." `src/writes.ts` holds what they share:
+Tools that change Wilma use `@wilm-ai/wilma-client/write`, the same code as WilmAI Home. Each is a pair: a form tool that reads Wilma's own form and changes nothing, then a send tool. The send tool reads the form again and posts it only if the call names what the user agreed to: the time slot's start, the day the absence report is for and one of the school's reasons, the kind of answer (private or open discussion), or a new message's recipients as Wilma's form names them. A new message's recipients come only from Wilma's own lists for that child, named by their compose link's `r_…` parameters, so a call can't point the form at another page. Otherwise it answers "Nothing was sent to Wilma." `src/writes.ts` holds what they share:
 
 - `WRITE_ANNOTATIONS` (destructive, not idempotent, open world), so apps ask before each call.
-- An hourly limit per kind in the vault: 20 invitation answers, 10 absence reports. One kind looping can't use up another's.
+- An hourly limit per kind in the vault: 20 invitation answers, 10 absence reports, 20 messages and answers together. One kind looping can't use up another's.
 - `writeError`: says whether anything reached Wilma. "Unconfirmed" means the form reached Wilma but the result didn't show, so the tool tells the assistant not to send again and where the user can check.
 
-What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki): an invitation sign-up. Not yet sent for real by anyone: "won't attend" and an absence report. For those, Wilma's answer after sending is unseen, so wilma-client may call a report that went through unconfirmed. The tool then points the user to the child's lesson notes instead of reporting again.
+What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki): a new message, an answer in an open discussion, and an invitation sign-up. Not yet sent for real by anyone: a private answer, "won't attend" and an absence report. For those, Wilma's answer after sending is unseen, so wilma-client may call one that went through unconfirmed. The tools then point the user to where it would show (the thread, sent messages, the child's lesson notes) instead of sending again.
 
 ## Runs in Finland
 
@@ -83,11 +83,11 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 
 ### Output size
 
-Every conversation with this server starts with about **6,200 tokens** of fixed context: the server instructions (2,021 characters; about 176 more, one line, while a copy's automatic updates are off) and the 25 tool definitions (19,777 characters; the largest are `wilma_answer_invitation`, `wilma_report_absence` and `wilma_schedule`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+Every conversation with this server starts with about **7,700 tokens** of fixed context: the server instructions (2,021 characters; about 176 more, one line, while a copy's automatic updates are off) and the 30 tool definitions (24,973 characters; the largest are `wilma_send_message`, `wilma_answer_invitation` and `wilma_report_absence`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
 
 ## Verification
 
-- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list, invitation booking, the calendar, absence reports.
+- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list, invitation booking, the calendar, absence reports, answers and new messages.
 - [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change.
 - [x] Second security review (December 2026), after the Settings page. Fixed: a Disconnect undone by a racing token refresh (disconnected grant ids are now refused at `/mcp` and `/token`), no way out of the 24-hour PIN lockout (a new `OWNER_PIN` resets the counters), Forget leaving sign-in links and sign-ins in progress, a sign-in link usable without the PIN to guess the saved password, an open redirect on the OAuth error path, an app's self-chosen name in Settings, one key signing two kinds of value without a type, the PIN field's digits pattern, a missing Origin accepted, a 500 on non-form posts. Not changed: a server-wide cap on sign-in starts (it would let anyone block the owner's sign-ins).
 - [x] TLA-ts models (December 2026) of the PIN limits, login budgets, one-time links, sign-in steps, tool logins, booking, Settings sessions and Disconnect, in `spec/` (`npm run check:models`, also in CI). They found: a link completing two sign-ins, a double click connecting an app twice, a wrong PIN bringing a finished sign-in back, a new login flagged rejected for the old password, parallel tool calls each trying a refused password, and a daily PIN limit that allowed bursts. Each is fixed, replayed against the real code in `test/races.test.ts`, and kept as a `BROKEN_` switch that the checker turns on to prove the model still catches it. A second run checked the models against the code and the fixes themselves. It found a new OWNER_PIN leaving open Settings pages working until the next PIN check, Forget losing to a sign-in or tool call in flight, a `/token` check that missed a Content-Type in capitals, and "Disconnected" shown while a racing refresh wrote the grant back. Those are fixed the same way, with four more models (12 in all).
@@ -97,6 +97,7 @@ Every conversation with this server starts with about **6,200 tokens** of fixed 
 - [x] The tools with a real family's data, and answer sizes per tool (see Output size).
 - [ ] `wilma_calendar` on a real family's timetable, exams and invitations.
 - [ ] `wilma_invitation_slots` and `wilma_answer_invitation` on a real invitation (none was open during the winter break).
+- [ ] `wilma_send_reply` (a private answer) and `wilma_send_message` from this server on a real Wilma.
 - [ ] `wilma_report_absence` on a real sick day. Nobody has sent Wilma's absence form for real yet (see [Writes](#writes)).
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] The Deploy to Cloudflare button end to end, and the one-time auto-update step in a copy (needs the repository to be public).

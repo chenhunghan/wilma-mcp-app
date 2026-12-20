@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ABSENCE_REPORTS, INVITATION_ANSWERS, overWriteLimit } from "../src/writes.js";
+import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, overWriteLimit } from "../src/writes.js";
 
 const text = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
 
@@ -8,9 +8,11 @@ describe("the hourly limit on writes", () => {
     const vault = { rateLimit: vi.fn(async () => ({ ok: true as const })) };
     expect(await overWriteLimit(vault, ABSENCE_REPORTS)).toBeNull();
     expect(await overWriteLimit(vault, INVITATION_ANSWERS)).toBeNull();
+    expect(await overWriteLimit(vault, MESSAGES)).toBeNull();
     expect(vault.rateLimit.mock.calls).toEqual([
       ["absence-reports", ABSENCE_REPORTS.limit, 3_600_000],
       ["invitation-answers", 20, 3_600_000],
+      ["messages", MESSAGES.limit, 3_600_000],
     ]);
   });
 

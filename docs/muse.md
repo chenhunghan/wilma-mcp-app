@@ -58,8 +58,10 @@ Ask the user before enabling `wilma_logout`.
 evenings, learning discussions) and opens the invitation, which marks it
 read in Wilma: allow it like `wilma_read_message`.
 
-`wilma_absence_form` shows the day Wilma would report an absence for and the
-school's reasons. It changes nothing: allow it.
+`wilma_absence_form`, `wilma_message_recipients` and `wilma_message_form`
+show what Wilma would do and change nothing: allow them. `wilma_reply_form`
+opens the message, which marks it read in Wilma: allow it like
+`wilma_read_message`.
 
 Never allow-list `wilma_answer_invitation`: it signs a child up for a time,
 cancels one, or declines an invitation in Wilma. Muse must ask the user each
@@ -69,6 +71,11 @@ time. Before calling it, show the user the times from
 Never allow-list `wilma_report_absence`: it reports a child's absence to the
 school. Muse must ask the user each time. Before calling it, show the user
 the child, the day from `wilma_absence_form`, the reason and any details.
+
+Never allow-list `wilma_send_reply` or `wilma_send_message`: they send a
+message to the school as the user. Muse must ask the user each time. Before
+calling them, show the user the exact text and who receives it, from
+`wilma_reply_form` or `wilma_message_form`.
 
 Never allow-list a tool that handles a password or a verification code.
 On the Worker, Wilma sign-in happens on the Worker's own `/authorize` and

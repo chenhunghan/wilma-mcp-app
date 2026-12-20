@@ -12,8 +12,20 @@ import {
   invitationSlotsWith,
 } from "./booking.js";
 import { calendarSchema, calendarWith } from "./calendar.js";
+import {
+  messageFormSchema,
+  messageFormWith,
+  messageRecipientsSchema,
+  messageRecipientsWith,
+  replyFormSchema,
+  replyFormWith,
+  sendMessageSchema,
+  sendMessageWith,
+  sendReplySchema,
+  sendReplyWith,
+} from "./messaging.js";
 import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
-import { ABSENCE_REPORTS, INVITATION_ANSWERS, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
+import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
@@ -88,6 +100,66 @@ export function createServer(version: string, env: Env, origin: string, updatesL
       annotations: { title: "Report an absence", ...WRITE_ANNOTATIONS },
     },
     async (args) => (await overWriteLimit(vaultOf(env), ABSENCE_REPORTS)) ?? withAccess(env, origin, (a) => reportAbsenceWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_reply_form",
+    {
+      title: "Answer form for a message",
+      description:
+        "Which answer Wilma offers to a message: mode private (to the sender only, with Wilma's \"VS:\" subject) or discussion (an open discussion: everyone on the thread sees the answer). Opening the message marks it read in Wilma.",
+      inputSchema: replyFormSchema,
+      annotations: { title: "Answer form for a message", ...READ_ONLY, readOnlyHint: false },
+    },
+    async (args) => withAccess(env, origin, (a) => replyFormWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_send_reply",
+    {
+      title: "Answer a message",
+      description:
+        "Changes Wilma: answers a message as the guardian. First show the user the exact text and who sees it (from wilma_reply_form: the sender only, or everyone on the thread), and call this only after they say yes. Sent once, never retried: if the answer says unconfirmed, ask the user to check Wilma instead of sending again.",
+      inputSchema: sendReplySchema,
+      annotations: { title: "Answer a message", ...WRITE_ANNOTATIONS },
+    },
+    async (args) => (await overWriteLimit(vaultOf(env), MESSAGES)) ?? withAccess(env, origin, (a) => sendReplyWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_message_recipients",
+    {
+      title: "Who can be messaged",
+      description:
+        "Who the guardian can write a new message to about one child, from Wilma's own lists: the class teacher and supervisors, the child's teachers, \"message all\" groups, the other guardians. search finds anyone else Wilma offers by name (other teachers, staff).",
+      inputSchema: messageRecipientsSchema,
+      annotations: { title: "Who can be messaged", ...READ_ONLY },
+    },
+    async (args) => withAccess(env, origin, (a) => messageRecipientsWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_message_form",
+    {
+      title: "New message form",
+      description:
+        "Wilma's new-message form for recipients from wilma_message_recipients: who it goes to as Wilma names them, and collatedReplies (whether recipients see each other's replies) when Wilma asks. Changes nothing.",
+      inputSchema: messageFormSchema,
+      annotations: { title: "New message form", ...READ_ONLY },
+    },
+    async (args) => withAccess(env, origin, (a) => messageFormWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_send_message",
+    {
+      title: "Send a new message",
+      description:
+        "Changes Wilma: sends a new message as the guardian. First show the user the recipients from wilma_message_form, the subject and the exact text, and call this only after they say yes. Sent once, never retried: if the answer says unconfirmed, ask the user to check Wilma instead of sending again.",
+      inputSchema: sendMessageSchema,
+      annotations: { title: "Send a new message", ...WRITE_ANNOTATIONS },
+    },
+    async (args) => (await overWriteLimit(vaultOf(env), MESSAGES)) ?? withAccess(env, origin, (a) => sendMessageWith(a, args)),
   );
 
   server.registerTool(

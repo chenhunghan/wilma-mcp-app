@@ -38,10 +38,15 @@ describe("MCP server", () => {
         "wilma_list_printouts",
         "wilma_login",
         "wilma_logout",
+        "wilma_message_form",
+        "wilma_message_recipients",
         "wilma_read_message",
         "wilma_read_news",
+        "wilma_reply_form",
         "wilma_report_absence",
         "wilma_schedule",
+        "wilma_send_message",
+        "wilma_send_reply",
         "wilma_summary",
         "wilma_upcoming_exams",
       ].sort(),
@@ -53,11 +58,15 @@ describe("MCP server", () => {
     // The calendar opens only invitations already read, so it changes nothing
     expect(tools.find((t) => t.name === "wilma_calendar")!.annotations?.readOnlyHint).toBe(true);
     // Tools that change Wilma say so, so apps ask before each call; their forms only read
-    for (const name of ["wilma_answer_invitation", "wilma_report_absence"]) {
+    for (const name of ["wilma_answer_invitation", "wilma_report_absence", "wilma_send_reply", "wilma_send_message"]) {
       const write = tools.find((t) => t.name === name)!;
       expect(write.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
     }
-    expect(tools.find((t) => t.name === "wilma_absence_form")!.annotations?.readOnlyHint).toBe(true);
+    for (const name of ["wilma_absence_form", "wilma_message_recipients", "wilma_message_form"]) {
+      expect(tools.find((t) => t.name === name)!.annotations?.readOnlyHint, name).toBe(true);
+    }
+    // Opening a message to answer it marks it read, as wilma_read_message does
+    expect(tools.find((t) => t.name === "wilma_reply_form")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 
   it("finds schools without a login", async () => {
