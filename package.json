@@ -6,8 +6,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --var WILMA_ALLOWED_COLOS:",
+    "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy",
     "check": "tsc --noEmit && tsc --noEmit -p e2e",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -28,5 +28,15 @@
     "typescript": "^5.9.3",
     "vitest": "^5.0.3",
     "wrangler": "^4.176.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OAUTH_KV": {
+        "description": "Leave as-is: Cloudflare creates this automatically for sign-in."
+      },
+      "OWNER_PIN": {
+        "description": "The only thing you need to enter. Choose a PIN only you know, at least 4 characters. You enter it when you connect an AI assistant to your wilma-mcp-app."
+      }
+    }
   }
 }
