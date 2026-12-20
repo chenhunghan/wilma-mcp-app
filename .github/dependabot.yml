@@ -13,6 +13,13 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 (the native compiler) drops the JavaScript API that
+      # test/deploy-config.test.ts uses to read wrangler.jsonc: a migration, not a bump
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+  # A bump to update-wilma-mcp-app.yml must be copied to docs/update-wilma-mcp-app.yml
+  # (the template parents' copies install); test/update-bootstrap.test.ts fails until it is
   - package-ecosystem: github-actions
     directory: /
     schedule:
