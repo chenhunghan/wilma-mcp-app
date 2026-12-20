@@ -18,11 +18,12 @@ const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
 - This WilmAI runs on the user's own Cloudflare Worker, not on their computer. Logging in happens on the Worker's own sign-in page: when a tool returns a sign-in link, relay it exactly. There is no local login page, proxy setting or environment variable to configure here.
 - Several apps may share this Worker (ChatGPT, Muse, Claude); they share one Wilma session.`;
 
-export function createServer(version: string, env: Env, origin: string): McpServer {
-  const server = new McpServer(
-    { name: "wilma", title: "WilmAI (self-hosted)", version },
-    { instructions: WORKER_INSTRUCTIONS },
-  );
+export function createServer(version: string, env: Env, origin: string, updatesLink: string | null = null): McpServer {
+  const instructions = updatesLink
+    ? `${WORKER_INSTRUCTIONS}
+- Automatic updates are off for this server. Once, tell the user to open ${updatesLink} and click Commit changes in GitHub.`
+    : WORKER_INSTRUCTIONS;
+  const server = new McpServer({ name: "wilma", title: "WilmAI (self-hosted)", version }, { instructions });
 
   // Attachments come back in the answer; there's no disk to save them to.
   registerWilmaTools(server, { withAccess: (run) => withAccess(env, origin, run) });

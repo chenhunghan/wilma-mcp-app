@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --var WILMA_ALLOWED_COLOS:",
-    "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy",
+    "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy --var \"UPDATES_OFF:$(node scripts/update-bootstrap.mjs --var)\"",
     "check": "tsc --noEmit && tsc --noEmit -p e2e",
     "test": "vitest run",
     "test:e2e": "playwright test",

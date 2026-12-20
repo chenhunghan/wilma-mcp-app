@@ -8,8 +8,8 @@
   // Explicit: the Deploy to Cloudflare flow can leave workers.dev disabled,
   // which leaves the Worker with no public address. Don't rely on the default.
   "workers_dev": true,
-  // docs/muse.md is served at /muse.md, so Muse can read it while the repo is private
-  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+  // docs/muse.md is served at /muse.md; docs/update-wilma-mcp-app.yml fills the /updates link
+  "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.yml"], "fallthrough": true }],
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // Some cities' Wilmas (Helsinki, Vantaa, Turku…) only answer requests that

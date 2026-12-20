@@ -1,8 +1,8 @@
 // One-time auto-update bootstrap notice, printed during the build.
 //
 // Cloudflare's Deploy button copies this repository into the user's GitHub
-// account but leaves out the whole `.github/` folder, so a deployed copy has
-// no update workflow and never auto-updates. The template therefore also
+// account but leaves out `.github/workflows/`, so a deployed copy has no
+// update workflow and never auto-updates. The template therefore also
 // lives at docs/update-wilma-mcp-app.yml (kept identical to the real
 // workflow by test/update-bootstrap.test.ts), and when the workflow is
 // missing we print a link to GitHub's editor prefilled with it: one click,
@@ -16,13 +16,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const WORKFLOW_PATH = ".github/workflows/update-wilma-mcp-app.yml";
-export const TEMPLATE_PATH = "docs/update-wilma-mcp-app.yml";
-const UPSTREAM = "chenhunghan/wilma-mcp-app";
-// Prefilled-editor URLs much beyond this get truncated by browsers/GitHub.
-const MAX_URL_LENGTH = 7500;
+import { OWNER_REPO, TEMPLATE_PATH, WORKFLOW_PATH, prefilledUrl } from "./update-link.mjs";
 
-const OWNER_REPO = /^[\w.-]+\/[\w.-]+$/;
+export { compactWorkflow, prefilledUrl, TEMPLATE_PATH, WORKFLOW_PATH } from "./update-link.mjs";
+
+const UPSTREAM = "chenhunghan/wilma-mcp-app";
 
 /** "owner/repo" from a git remote URL, or null. Never returns credentials. */
 export function repoFromRemote(remote) {
@@ -30,34 +28,6 @@ export function repoFromRemote(remote) {
     String(remote ?? "").trim(),
   );
   return match && OWNER_REPO.test(match[1]) ? match[1] : null;
-}
-
-/**
- * The workflow as it goes into the prefilled editor: comments and blank
- * lines stripped, because the full file URL-encodes past GitHub's practical
- * URL length limit. A header points back at the commented template.
- */
-export function compactWorkflow(template) {
-  const lines = template
-    .split("\n")
-    .filter((line) => line.trim() && !line.trimStart().startsWith("#"));
-  return [
-    "# Weekly auto-update for your wilma-mcp-app copy.",
-    `# Commented original: ${TEMPLATE_PATH} in this repository.`,
-    ...lines,
-    "",
-  ].join("\n");
-}
-
-/** Prefilled GitHub new-file URL, or null if it would be too long. */
-export function prefilledUrl(repo, branch, template) {
-  if (!OWNER_REPO.test(repo ?? "")) return null;
-  const safeBranch = /^[\w./-]+$/.test(branch ?? "") ? branch : "main";
-  const url =
-    `https://github.com/${repo}/new/${safeBranch}` +
-    `?filename=${encodeURIComponent(WORKFLOW_PATH)}` +
-    `&value=${encodeURIComponent(compactWorkflow(template))}`;
-  return url.length <= MAX_URL_LENGTH ? url : null;
 }
 
 function git(command, cwd) {
@@ -135,6 +105,18 @@ export function bootstrapNotice({ root, env = process.env }) {
   return lines.join("\n");
 }
 
+/**
+ * The Worker's UPDATES_OFF value: "owner/repo#branch" while a copy lacks the
+ * workflow, "unknown" when its repository can't be told, "" otherwise.
+ */
+export function updatesOffVar({ root, env = process.env }) {
+  if (existsSync(resolve(root, WORKFLOW_PATH)) || !existsSync(resolve(root, TEMPLATE_PATH))) return "";
+  const { repo, branch } = detectRepo(env, root);
+  if (repo === UPSTREAM) return "";
+  if (!repo) return "unknown";
+  return /^[\w./-]+$/.test(branch ?? "") ? `${repo}#${branch}` : repo;
+}
+
 /** Print the notice if needed. Never throws. */
 export function printBootstrapNotice(root = process.cwd()) {
   try {
@@ -149,7 +131,16 @@ export function printBootstrapNotice(root = process.cwd()) {
 // `wrangler deploy`: always exits 0, so the notice can't stop a deploy.
 try {
   if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-    printBootstrapNotice();
+    if (process.argv.includes("--var")) {
+      // Becomes part of the deploy command line: only the value, no newline
+      let value = "";
+      try {
+        value = updatesOffVar({ root: process.cwd() });
+      } catch {
+        value = "";
+      }
+      process.stdout.write(value);
+    } else printBootstrapNotice();
   }
 } catch {
   // As above: never fail the build.

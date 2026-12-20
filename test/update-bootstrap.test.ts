@@ -49,7 +49,9 @@ describe("deploy script", () => {
   const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts as Record<string, string>;
 
   it("prints the bootstrap notice before wrangler deploy", () => {
-    expect(scripts.deploy).toBe("node scripts/update-bootstrap.mjs && wrangler deploy");
+    expect(scripts.deploy).toBe(
+      'node scripts/update-bootstrap.mjs && wrangler deploy --var "UPDATES_OFF:$(node scripts/update-bootstrap.mjs --var)"',
+    );
   });
 });
 
@@ -134,6 +136,56 @@ describe("bootstrapNotice", () => {
     });
     expect(notice).toContain("docs/update-wilma-mcp-app.yml");
     expect(notice).not.toContain("/new/");
+  });
+});
+
+describe("updatesOffVar", () => {
+  function copy(workflow: boolean) {
+    const root = mkdtempSync(join(tmpdir(), "wilma-copy-"));
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(join(root, "docs/update-wilma-mcp-app.yml"), template);
+    if (workflow) {
+      mkdirSync(join(root, ".github/workflows"), { recursive: true });
+      writeFileSync(join(root, ".github/workflows/update-wilma-mcp-app.yml"), template);
+    }
+    return root;
+  }
+
+  it("names the copy and branch while the workflow is missing", () => {
+    const env = { GITHUB_REPOSITORY: "someone/my-copy", GITHUB_REF_NAME: "main" };
+    expect(bootstrap.updatesOffVar({ root: copy(false), env })).toBe("someone/my-copy#main");
+  });
+
+  it("says unknown when the build can't tell the repository", () => {
+    expect(bootstrap.updatesOffVar({ root: copy(false), env: {} })).toBe("unknown");
+  });
+
+  it("is empty once the workflow is there, and upstream", () => {
+    expect(bootstrap.updatesOffVar({ root: copy(true), env: {} })).toBe("");
+    expect(bootstrap.updatesOffVar({ root: copy(false), env: { GITHUB_REPOSITORY: "chenhunghan/wilma-mcp-app" } })).toBe("");
+  });
+
+  it("prints only the value with --var, without credentials from the remote", () => {
+    const root = copy(false);
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    execFileSync("git", ["-C", root, "remote", "add", "origin", "https://x-access-token:s3cr3t@github.com/someone/my-copy.git"]);
+    const run = spawnSync(process.execPath, [join(process.cwd(), "scripts/update-bootstrap.mjs"), "--var"], {
+      cwd: root,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, WORKERS_CI_BRANCH: "main" },
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("someone/my-copy#main");
+  });
+
+  it("prints nothing with --var in a copy that has the workflow", () => {
+    const run = spawnSync(process.execPath, [join(process.cwd(), "scripts/update-bootstrap.mjs"), "--var"], {
+      cwd: copy(true),
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe("");
   });
 });
 

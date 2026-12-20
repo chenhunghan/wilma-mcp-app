@@ -15,7 +15,9 @@ import { grantOf, refreshTokenOf } from "./grants.js";
 import { landing } from "./landing.js";
 import { handleSettings } from "./settings.js";
 import museGuide from "../docs/muse.md";
+import updateWorkflow from "../docs/update-wilma-mcp-app.yml";
 import { createServer } from "./server.js";
+import { handleUpdates, updatesLink } from "./updates.js";
 
 export { WilmaVault } from "./vault-do.js";
 
@@ -77,7 +79,8 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
     const token = (ctx as ExecutionContext & { auth?: { token?: string } }).auth?.token;
     if (await revokedGrant(env, grantOf(token), ctx)) return refused();
     const origin = new URL(request.url).origin;
-    return createMcpHandler(() => createServer(pkg.version, env, origin)).fetch(request);
+    const link = await updatesLink(env, origin);
+    return createMcpHandler(() => createServer(pkg.version, env, origin, link)).fetch(request);
   },
 };
 
@@ -94,6 +97,7 @@ const site: ExportedHandler<Env> = {
         headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" },
       });
     }
+    if (pathname.startsWith("/updates/") && request.method === "GET") return handleUpdates(request, env, updateWorkflow);
     return new Response("Not found", { status: 404 });
   },
 };

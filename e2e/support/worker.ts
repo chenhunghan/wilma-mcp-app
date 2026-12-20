@@ -34,14 +34,14 @@ export async function startWorker(outbound: (request: Request) => Promise<Respon
   const config = unstable_readConfig({ config: join(ROOT, "wrangler.jsonc") });
   // index.js first: workerd takes the first module as the main one
   const files = readdirSync(BUNDLE_DIR)
-    .filter((f) => f.endsWith(".js") || (f.endsWith(".md") && f !== "README.md"))
+    .filter((f) => f.endsWith(".js") || f.endsWith(".yml") || (f.endsWith(".md") && f !== "README.md"))
     .sort((a, b) => Number(b === "index.js") - Number(a === "index.js"));
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       host: "127.0.0.1",
       port: 0,
       modulesRoot: BUNDLE_DIR,
-      modules: files.map((f) => ({ type: f.endsWith(".md") ? "Text" : "ESModule", path: join(BUNDLE_DIR, f) })),
+      modules: files.map((f) => ({ type: f.endsWith(".js") ? "ESModule" : "Text", path: join(BUNDLE_DIR, f) })),
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       durableObjects: Object.fromEntries(
