@@ -1,0 +1,213 @@
+/**
+ * Requests that arrive together. Each test is a counterexample that a TLA-ts
+ * model of this code found (December 2026), replayed against the real code:
+ * the vault's storage here yields between every read and write, as a Durable
+ * Object's does at each WebCrypto or network await.
+ */
+import { AuthenticationError } from "@wilm-ai/wilma-client/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { handleAuthorize, handleSignInLink } from "../src/authorize.js";
+import { Sealer } from "../src/crypto.js";
+import type { Env } from "../src/env.js";
+import { createSignInLink } from "../src/signin-link.js";
+import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
+import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";
+
+vi.mock("../src/wilma.js", async (original) => ({
+  ...(await original<typeof import("../src/wilma.js")>()),
+  tryLogin: vi.fn(),
+}));
+
+const KEY = "e".repeat(64);
+const PIN = "4821";
+const ORIGIN = "https://wilma.example.workers.dev";
+const LOGIN = { baseUrl: "https://helsinki.inschool.fi", label: "Helsingin kaupunki", username: "parent", password: "pw-1" };
+
+function memoryStorage(): VaultStorage {
+  const raw = new Map<string, unknown>();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  return {
+    get: async <T>(key: string) => (await tick(), raw.get(key) as T | undefined),
+    put: async <T>(key: string, value: T) => void (await tick(), raw.set(key, value)),
+    delete: async (key: string) => (await tick(), raw.delete(key)),
+    list: async <T>({ prefix }: { prefix: string }) => (await tick(), new Map([...raw].filter(([k]) => k.startsWith(prefix))) as Map<string, T>),
+  };
+}
+
+function setup() {
+  const vault = new Vault(memoryStorage(), { pin: PIN, encryptionKey: KEY });
+  const completeAuthorization = vi.fn(async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    return { redirectTo: "https://claude.ai/api/mcp/auth_callback?code=c&state=s" };
+  });
+  const env = {
+    OWNER_PIN: PIN,
+    TOKEN_ENCRYPTION_KEY: KEY,
+    WILMA_ALLOWED_COLOS: "",
+    VAULT: { idFromName: (n: string) => n, get: () => vault },
+    OAUTH_PROVIDER: {
+      parseAuthRequest: async () => ({
+        responseType: "code",
+        clientId: "c1",
+        redirectUri: "https://claude.ai/api/mcp/auth_callback",
+        scope: [],
+        state: "s",
+      }),
+      describeConsent: async () => ({ clientName: "Claude", redirectHost: "claude.ai", redirectIsLoopback: false }),
+      completeAuthorization,
+    },
+  } as unknown as Env;
+  return { env, vault, completeAuthorization };
+}
+
+/** Opens a sign-in page as a new browser would: its form's id and its binding cookie. */
+async function open(response: Response) {
+  const cookie = response.headers.get("Set-Cookie")!.split(";")[0];
+  const tx = /name="tx" value="([^"]+)"/.exec(await response.text())![1];
+  return { cookie, tx };
+}
+
+function post(path: string, page: { cookie: string; tx: string }, fields: Record<string, string>) {
+  return new Request(`${ORIGIN}${path}`, {
+    method: "POST",
+    headers: { Cookie: page.cookie, "CF-Connecting-IP": "203.0.113.7" },
+    body: new URLSearchParams({ tx: page.tx, ...fields }),
+  });
+}
+
+beforeEach(() => {
+  vi.mocked(tryLogin).mockReset();
+  vi.mocked(tryLogin).mockImplementation(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    return { status: "ok", client: { exportSession: () => "{}" } } as never;
+  });
+});
+
+describe("one sign-in link", () => {
+  it("is used up once when two consume it together", async () => {
+    const { vault } = setup();
+    const { nonce } = (await vault.issueLinkNonce())!;
+    const used = await Promise.all([vault.consumeLinkNonce(nonce), vault.consumeLinkNonce(nonce)]);
+    expect(used.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("completes one sign-in when it was opened twice and both are sent together", async () => {
+    const { env, vault } = setup();
+    const link = (await createSignInLink(vault, new Sealer(KEY), ORIGIN))!;
+    const [a, b] = [await open(await handleSignInLink(new Request(link), env)), await open(await handleSignInLink(new Request(link), env))];
+    const save = vi.spyOn(vault, "saveLogin");
+    const fields = { school: "Helsingin kaupunki", username: "parent", password: "pw-1" };
+    const answers = await Promise.all([handleSignInLink(post("/signin", a, fields), env), handleSignInLink(post("/signin", b, fields), env)]);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 410]);
+  });
+});
+
+describe("one sign-in on /authorize", () => {
+  it("connects the app once when the PIN form is sent twice", async () => {
+    const { env, vault, completeAuthorization } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
+    const answers = await Promise.all([
+      handleAuthorize(post("/authorize", page, { pin: PIN }), env),
+      handleAuthorize(post("/authorize", page, { pin: PIN }), env),
+    ]);
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
+  });
+});
+
+describe("a finished sign-in stays finished", () => {
+  it("isn't written back by a wrong PIN sent with the right one, and can't finish twice", async () => {
+    const { env, vault, completeAuthorization } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
+    await Promise.all([
+      handleAuthorize(post("/authorize", page, { pin: PIN }), env),
+      handleAuthorize(post("/authorize", page, { pin: "0000" }), env),
+    ]);
+    const third = await handleAuthorize(post("/authorize", page, { pin: PIN }), env);
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
+    expect(third.status).toBe(400);
+  });
+});
+
+describe("the saved login and its version", () => {
+  it("doesn't flag a new login rejected for the old password's failure", async () => {
+    const { env, vault } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    // The owner saves a new password just after a tool call read the old login.
+    // Two reads (login, then version) let the save land between them; one read
+    // can only see it before or after.
+    const v = vault as unknown as Record<string, (() => Promise<unknown>) | undefined>;
+    const newPassword = () => vault.saveLogin({ ...LOGIN, password: "pw-2" }, "{}", false);
+    let saved = false;
+    const loginVersion = v.loginVersion!.bind(vault);
+    v.loginVersion = async () => {
+      if (!saved) (saved = true), await newPassword();
+      return loginVersion();
+    };
+    const together = v.loginWithVersion?.bind(vault);
+    if (together) {
+      v.loginWithVersion = async () => {
+        const read = await together();
+        if (!saved) (saved = true), await newPassword();
+        return read;
+      };
+    }
+    await withAccess(env, ORIGIN, async () => {
+      throw new AuthenticationError("Invalid username or password");
+    });
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+  });
+});
+
+describe("tool logins", () => {
+  it("lets one tool call at a time log in with a saved login; the others are told to wait", async () => {
+    const { env, vault } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    const { login, version } = await vault.loginWithVersion();
+    const tries = await Promise.allSettled([1, 2, 3].map(() => toolAccount(env, login!, version).password!()));
+    expect(tries.filter((t) => t.status === "fulfilled")).toHaveLength(1);
+    expect(tries.filter((t) => t.status === "rejected").map((t) => (t as PromiseRejectedResult).reason.reason)).toEqual(["login-busy", "login-busy"]);
+  });
+
+  it("keeps the old login's turn when a new login takes its own", async () => {
+    const { vault } = setup();
+    expect(await vault.claimToolLogin(1)).toEqual({ ok: true });
+    // The owner saved login 2 meanwhile; a call with it logs in on its own turn
+    expect(await vault.claimToolLogin(2)).toEqual({ ok: true });
+    // Another call still on login 1 must not get a second try with that password
+    expect(await vault.claimToolLogin(1)).toEqual({ ok: false, reason: "login-busy" });
+  });
+
+  it("doesn't log in with a login Wilma has refused", async () => {
+    const { env, vault } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    const { login, version } = await vault.loginWithVersion();
+    await vault.markLoginRejected(version);
+    await expect(toolAccount(env, login!, version).password!()).rejects.toMatchObject({ reason: "login-rejected" });
+  });
+});
+
+describe("PIN checks", () => {
+  it("counts every wrong PIN when many arrive together from one network", async () => {
+    const { vault } = setup();
+    const results = await Promise.all(Array.from({ length: 20 }, () => vault.checkPin("0000", "net-a")));
+    expect(results.filter((r) => !r.ok && r.reason === "wrong")).toHaveLength(LIMITS.maxFailures - 1);
+    expect((await vault.checkPin(PIN, "net-a")).ok).toBe(false);
+  });
+
+  it("keeps the 50 a day over any 24 hours, not per fixed window", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { pin: PIN, encryptionKey: KEY }, () => now);
+    // One wrong PIN opens the window; 48 more just before 24 hours have passed
+    await vault.checkPin("0000", "net-0");
+    now += LIMITS.dayMs - 60_000;
+    for (let n = 1; n < LIMITS.maxFailuresPerDay; n++) await vault.checkPin("0000", `net-${n}`);
+    // Just past the first one's 24 hours, only that one has aged out
+    now += 120_000;
+    expect((await vault.checkPin("0000", "late-1")).ok).toBe(false);
+    expect(await vault.checkPin(PIN, "owner")).toMatchObject({ ok: false, reason: "locked-for-all" });
+  });
+});

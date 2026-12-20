@@ -131,7 +131,7 @@ export async function withAccess(
   run: (access: WilmaAccess) => Promise<CallToolResult>,
 ): Promise<CallToolResult> {
   const vault = useWorker(env);
-  const [login, version] = await Promise.all([vault.loadLogin(), vault.loginVersion()]);
+  const { login, version } = await vault.loginWithVersion();
   if (!login) {
     return signInAnswer(
       env,
@@ -144,14 +144,8 @@ export async function withAccess(
   if (await vault.loginRejected(version)) {
     return signInAnswer(env, origin, "Wilma rejected the saved login (the password may have changed), so this server stopped using it.");
   }
-  const account: AccessAccount = {
-    profile: profileOf(login),
-    keys: keysFor(version),
-    mfa: mfaFor(login),
-    label: login.label ?? null,
-  };
   try {
-    return await run(new WilmaAccess(account));
+    return await run(new WilmaAccess(toolAccount(env, login, version)));
   } catch (err) {
     // Logging in again with a refused password could get the account locked
     if (err instanceof AuthenticationError) await vault.markLoginRejected(version);
@@ -159,9 +153,35 @@ export async function withAccess(
   }
 }
 
+/**
+ * The saved login as the tool layer uses it. A saved session is continued;
+ * the password is given only for a new login, and only on this call's turn
+ * (Vault.claimToolLogin): calls in flight together would each try a password
+ * Wilma has started refusing, and enough refusals can lock the account.
+ */
+export function toolAccount(env: Env, login: WilmaLogin, version: number): AccessAccount {
+  return {
+    profile: { ...profileOf(login), password: "" },
+    password: async () => {
+      const turn = await vaultOf(env).claimToolLogin(version);
+      if (!turn.ok) throw new CredentialsUnavailableError(TOOL_LOGIN_REFUSED[turn.reason], { reason: turn.reason });
+      return login.password;
+    },
+    keys: keysFor(version),
+    mfa: mfaFor(login),
+    label: login.label ?? null,
+  };
+}
+
+const TOOL_LOGIN_REFUSED = {
+  "login-busy": "Another request is logging in to Wilma right now. Try again in a few seconds.",
+  "login-rejected": "Wilma rejected the saved login (the password may have changed), so this server stopped using it.",
+} as const;
+
 export async function errorAnswer(env: Env, origin: string, err: unknown): Promise<CallToolResult> {
   const away = outsideFinland(err);
   if (away) return textResult(away.message, true);
+  if (err instanceof CredentialsUnavailableError && err.reason === "login-busy") return textResult(err.message, true);
   if (err instanceof CodeNeededError || err instanceof MfaRequiredError) {
     return signInAnswer(
       env,
@@ -193,7 +213,7 @@ export async function errorAnswer(env: Env, origin: string, err: unknown): Promi
 /** End WilmAI's Wilma session (Wilma's own Log out); the login stays saved. */
 export async function logout(env: Env): Promise<boolean> {
   const vault = useWorker(env);
-  const [login, version] = await Promise.all([vault.loadLogin(), vault.loginVersion()]);
+  const { login, version } = await vault.loginWithVersion();
   if (!login) return false;
   return logoutSession(profileOf(login), keysFor(version));
 }

@@ -177,7 +177,7 @@ async function signInStep(
   if (tx.stage === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
     if (!check.ok) {
-      await vault.putSignIn(id, tx);
+      await vault.updateSignIn(id, tx);
       return render(id, tx, pinError(check));
     }
     // Already logged in to Wilma (e.g. connecting a second app): done, unless
@@ -190,7 +190,7 @@ async function signInStep(
       tx.school = { url: info.baseUrl, name: info.label ?? info.baseUrl };
       tx.username = info.username;
     }
-    await vault.putSignIn(id, tx);
+    await vault.updateSignIn(id, tx);
     return render(id, tx);
   }
 
@@ -209,14 +209,14 @@ async function signInStep(
       if ("error" in resolved) {
         tx.stage = "wilma";
         delete tx.school;
-        await vault.putSignIn(id, tx);
+        await vault.updateSignIn(id, tx);
         return render(id, tx, resolved.error);
       }
       if ("choices" in resolved) {
         tx.stage = "school";
         tx.choices = resolved.choices;
         delete tx.school;
-        await vault.putSignIn(id, tx);
+        await vault.updateSignIn(id, tx);
         return render(id, tx);
       }
       tx.school = resolved.school;
@@ -262,7 +262,7 @@ async function attemptLogin(
   const turn = await vault.reserveWilmaLogin(id, tx.linkNonce);
   if (!turn.ok) {
     if (turn.scope === "server") {
-      await vault.putSignIn(id, tx);
+      await vault.updateSignIn(id, tx);
       return render(
         id,
         tx,
@@ -292,13 +292,19 @@ async function attemptLogin(
       tx.stage = "mfa";
       // The login with the code needs the password again; the transaction is sealed and expires
       tx.password = password;
-      await vault.putSignIn(id, tx);
+      await vault.updateSignIn(id, tx);
       return render(id, tx);
     }
     client = result.client;
   } catch (err) {
-    await vault.putSignIn(id, tx);
+    await vault.updateSignIn(id, tx);
     return render(id, tx, loginError(err, inMfa, !!setupKey));
+  }
+  // The link is used up before anything is saved: of two sign-ins it opened
+  // that reach this point together, one saves and the other stops
+  if (tx.linkNonce && !(await vault.consumeLinkNonce(tx.linkNonce))) {
+    await vault.deleteSignIn(id);
+    return linkUsedPage();
   }
 
   await vault.saveLogin(
@@ -312,7 +318,6 @@ async function attemptLogin(
     client.exportSession(),
     inMfa,
   );
-  if (tx.linkNonce) await vault.consumeLinkNonce(tx.linkNonce);
   return finish(env, id, tx);
 }
 
@@ -373,8 +378,17 @@ async function resolveSchool(query: string): Promise<Resolved> {
 }
 
 async function finish(env: Env, id: string, tx: SignInTransaction): Promise<Response> {
-  await vaultOf(env).deleteSignIn(id);
   const clear = `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
+  // Two requests can reach the end together (a double click): the one that
+  // removed the sign-in finishes it, so an app is connected once
+  if (!(await vaultOf(env).deleteSignIn(id))) {
+    return page({
+      title: "Already done",
+      body: `<h1>Already done</h1><p>This sign-in finished in another tab or with an earlier click. Go back to your chat app.</p>`,
+      status: 400,
+      headers: { "Set-Cookie": clear },
+    });
+  }
   if (tx.kind === "authorize") {
     const request = tx.authRequest!;
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({

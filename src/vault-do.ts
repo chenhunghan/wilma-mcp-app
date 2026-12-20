@@ -43,6 +43,12 @@ export class WilmaVault extends DurableObject<Env> {
   loadLogin() {
     return this.vault.loadLogin();
   }
+  loginWithVersion() {
+    return this.vault.loginWithVersion();
+  }
+  claimToolLogin(version: number) {
+    return this.vault.claimToolLogin(version);
+  }
   loginUnreadable() {
     return this.vault.loginUnreadable();
   }
@@ -90,6 +96,9 @@ export class WilmaVault extends DurableObject<Env> {
   }
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
+  }
+  updateSignIn(id: string, tx: SignInTransaction) {
+    return this.vault.updateSignIn(id, tx);
   }
   getSignIn(id: string) {
     return this.vault.getSignIn(id);

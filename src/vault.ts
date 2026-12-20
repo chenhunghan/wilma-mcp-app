@@ -93,6 +93,12 @@ export const LIMITS = {
   maxLinksPerHour: 30,
   /** Expired records are swept at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
+  /**
+   * A tool call logging in with the saved login holds the turn this long;
+   * others meanwhile are told to try again, so a refused password is tried
+   * once, not once per call in flight
+   */
+  toolLoginMs: 30_000,
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
   revokedMs: 61 * 86_400_000,
 } as const;
@@ -107,6 +113,8 @@ export type PinResult =
 export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 
 export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
+
+export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" };
 
 export class Vault {
   private sealer: Sealer;
@@ -154,9 +162,10 @@ export class Vault {
     await this.resetIfPinChanged(pin);
     const key = `pin:${client}`;
     const now = this.now();
-    const day = await this.bucket("pin-day", LIMITS.dayMs);
-    if (day.count >= LIMITS.maxFailuresPerDay) {
-      return { ok: false, reason: "locked-for-all", retryAfterMs: day.exp - now };
+    // Every wrong PIN of the last 24 hours, so the 50 hold over any 24 hours
+    const recent = ((await this.storage.get<number[]>("pin-fails")) ?? []).filter((t) => t > now - LIMITS.dayMs);
+    if (recent.length >= LIMITS.maxFailuresPerDay) {
+      return { ok: false, reason: "locked-for-all", retryAfterMs: recent[0] + LIMITS.dayMs - now };
     }
     const saved = await this.storage.get<{ failures: number; lockedUntil?: number; exp: number }>(
       key,
@@ -170,7 +179,7 @@ export class Vault {
       await this.storage.delete(key);
       return { ok: true };
     }
-    await this.storage.put("rate:pin-day", { count: day.count + 1, exp: day.exp });
+    await this.storage.put("pin-fails", [...recent, now]);
     const failures = (state.lockedUntil ? 0 : state.failures) + 1;
     await this.sweep("pin:");
     if (failures >= LIMITS.maxFailures) {
@@ -192,7 +201,7 @@ export class Vault {
     if (saved === fingerprint) return;
     if (saved !== undefined) {
       for (const key of (await this.storage.list({ prefix: "pin:" })).keys()) await this.storage.delete(key);
-      await this.storage.delete("rate:pin-day");
+      await this.storage.delete("pin-fails");
       await this.bumpSettingsEpoch();
     }
     await this.storage.put("pin-fingerprint", fingerprint);
@@ -289,6 +298,44 @@ export class Vault {
     }
   }
 
+  /**
+   * The login and the version it was saved as, read together: a save between
+   * two separate reads would pair the old password with the new version, and
+   * Wilma refusing the old one would then flag the new login.
+   */
+  loginWithVersion(): Promise<{ login: WilmaLogin | null; version: number }> {
+    return this.serial(async () => {
+      const sealed = await this.storage.get<string>("login");
+      const version = (await this.storage.get<number>("login-version")) ?? 0;
+      if (!sealed) return { login: null, version };
+      try {
+        return { login: await this.sealer.open<WilmaLogin>("login", sealed), version };
+      } catch (err) {
+        if (!(err instanceof UnsealError)) throw err;
+        return { login: null, version };
+      }
+    });
+  }
+
+  /**
+   * A tool call's turn to log in to Wilma with the saved login (`version`):
+   * one at a time, and none once Wilma has refused it. The sign-in pages have
+   * their own limits (reserveWilmaLogin).
+   */
+  claimToolLogin(version: number): Promise<ToolLoginResult> {
+    return this.serial(async () => {
+      if ((await this.storage.get<number>("login-rejected")) === version) return { ok: false, reason: "login-rejected" };
+      const now = this.now();
+      // One turn per saved login: a newer login's turn mustn't free an older one's
+      const key = `tool-login:${version}`;
+      const held = await this.storage.get<{ exp: number }>(key);
+      if (held && held.exp > now) return { ok: false, reason: "login-busy" };
+      await this.sweep("tool-login:");
+      await this.storage.put(key, { exp: now + LIMITS.toolLoginMs });
+      return { ok: true };
+    });
+  }
+
   /** A login is saved but loadLogin can't open it: the encryption key changed. */
   async loginUnreadable(): Promise<boolean> {
     return !!(await this.storage.get<string>("login")) && !(await this.loadLogin());
@@ -324,17 +371,22 @@ export class Vault {
    * instead of logging in again, which would end it and ask for another code.
    * `twoStep`: the account requires a code, whether or not `totpSecret` is set.
    */
-  async saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
-    await this.storage.put(
-      "login",
-      await this.sealer.seal("login", { ...login, savedAt: this.now() } satisfies WilmaLogin),
-    );
-    await this.storage.put("two-step", twoStep);
-    await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
-    await this.saveSession(session);
+  saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
+    // One at a time with loginWithVersion, so a reader sees all of it or none
+    return this.serial(async () => {
+      const sealed = await this.sealer.seal("login", { ...login, savedAt: this.now() } satisfies WilmaLogin);
+      await this.storage.put("login", sealed);
+      await this.storage.put("two-step", twoStep);
+      await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
+      await this.saveSession(session);
+    });
   }
 
-  async clearLogin(): Promise<void> {
+  clearLogin(): Promise<void> {
+    return this.serial(() => this.clearLoginNow());
+  }
+
+  private async clearLoginNow(): Promise<void> {
     await this.storage.delete("login");
     await this.storage.delete("two-step");
     await this.storage.delete("session");
@@ -346,12 +398,14 @@ export class Vault {
    * password back or start a sign-in: sign-ins in progress (one at the code
    * step holds the password) and unused sign-in links.
    */
-  async forgetLogin(): Promise<void> {
-    await this.clearLogin();
-    await this.storage.delete("login-rejected");
-    for (const prefix of ["tx:", "link:"]) {
-      for (const key of (await this.storage.list({ prefix })).keys()) await this.storage.delete(key);
-    }
+  forgetLogin(): Promise<void> {
+    return this.serial(async () => {
+      await this.clearLoginNow();
+      await this.storage.delete("login-rejected");
+      for (const prefix of ["tx:", "link:"]) {
+        for (const key of (await this.storage.list({ prefix })).keys()) await this.storage.delete(key);
+      }
+    });
   }
 
   /** Changes whenever the login is saved or cleared: clients made from an older one are dropped. */
@@ -383,6 +437,7 @@ export class Vault {
 
   // ── Sign-ins in progress ──────────────────────────
 
+  /** A new sign-in; its later steps go through updateSignIn. */
   async putSignIn(id: string, tx: SignInTransaction): Promise<void> {
     await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
   }
@@ -391,8 +446,21 @@ export class Vault {
     return this.getExpiring<SignInTransaction>(`tx:${id}`);
   }
 
-  async deleteSignIn(id: string): Promise<void> {
-    await this.storage.delete(`tx:${id}`);
+  /**
+   * A later step of a sign-in, saved only while it still exists: a request
+   * that loaded it before another finished it must not bring it back.
+   */
+  updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
+    return this.serial(async () => {
+      if (!(await this.storage.get(`tx:${id}`))) return false;
+      await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
+      return true;
+    });
+  }
+
+  /** True for the one call that removed it: a sign-in finishes once, however many requests reach the end. */
+  deleteSignIn(id: string): Promise<boolean> {
+    return this.serial(() => this.storage.delete(`tx:${id}`));
   }
 
   // ── One-time sign-in links ────────────────────────
@@ -413,12 +481,14 @@ export class Vault {
     return !!rec && rec.exp > this.now();
   }
 
-  /** True once per unexpired nonce. */
-  async consumeLinkNonce(nonce: string): Promise<boolean> {
-    const rec = await this.storage.get<{ exp: number }>(`link:${nonce}`);
-    if (!rec) return false;
-    await this.storage.delete(`link:${nonce}`);
-    return rec.exp > this.now();
+  /** True once per unexpired nonce, also for calls that arrive together. */
+  consumeLinkNonce(nonce: string): Promise<boolean> {
+    return this.serial(async () => {
+      const rec = await this.storage.get<{ exp: number }>(`link:${nonce}`);
+      if (!rec) return false;
+      await this.storage.delete(`link:${nonce}`);
+      return rec.exp > this.now();
+    });
   }
 
   // ── Expiring sealed records ───────────────────────
