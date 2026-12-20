@@ -12,7 +12,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WilmaAccess } from "./vendor/wilmai/agent-data.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
-import { NOTHING_SENT, writeError } from "./writes.js";
+import { NOTHING_SENT, sendOnce, writeError } from "./writes.js";
 
 export interface AbsenceWrites {
   prepare: typeof prepareAbsenceReport;
@@ -96,7 +96,7 @@ export async function reportAbsenceWith(
         true,
       );
     }
-    const { notice } = await writes.send(client, form, { reason: reason.value, ...(details ? { text: details } : {}) });
+    const { notice } = await sendOnce(() => writes.send(client, form, { reason: reason.value, ...(details ? { text: details } : {}) }));
     return json({ student: who, done: true, date: form.date, dateLabel: form.dateLabel, reason: reason.label, notice });
   } catch (err) {
     const answer = writeError(

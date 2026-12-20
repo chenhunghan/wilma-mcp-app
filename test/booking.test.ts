@@ -164,7 +164,8 @@ describe("answering an invitation", () => {
   });
 
   it.each([
-    [new SessionEndedError(), /Nothing was sent/],
+    [new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again."), /Nothing was sent/],
+    [new SessionEndedError(), /may have gone through: don't send it again/],
     [new NotOfferedError("Signing up isn't open for this time (closed)."), /Nothing was sent/],
     [new WriteUnconfirmedError("The invitation doesn't show the change yet."), /don't send it again/],
   ])("says whether anything reached Wilma: %s", async (err, expected) => {

@@ -19,7 +19,7 @@ describe("the hourly limit on writes", () => {
     const result = await overWriteLimit(vault, ABSENCE_REPORTS);
     expect(result?.isError).toBe(true);
     expect(text(result!)).toBe(
-      `${ABSENCE_REPORTS.limit} absence reports were sent in the last hour, this server's limit. Nothing was sent; try again later.`,
+      `${ABSENCE_REPORTS.limit} absence reports were tried in the last hour, this server's limit. Nothing was sent; try again later.`,
     );
   });
 });

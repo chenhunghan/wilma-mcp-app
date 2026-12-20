@@ -36,7 +36,34 @@ export async function overWriteLimit(
 ): Promise<CallToolResult | null> {
   const { ok } = await vault.rateLimit(budget.bucket, budget.limit, HOUR);
   if (ok) return null;
-  return textResult(`${budget.limit} ${budget.label} were sent in the last hour, this server's limit. Nothing was sent; try again later.`, true);
+  return textResult(`${budget.limit} ${budget.label} were tried in the last hour, this server's limit. Nothing was sent; try again later.`, true);
+}
+
+/**
+ * Something failed inside a send without saying that nothing was sent, such
+ * as the read that confirms it after the form was posted: it may have
+ * reached Wilma.
+ */
+export class MaybeSentError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "MaybeSentError";
+  }
+}
+
+/**
+ * Runs one send. Errors that say nothing reached Wilma pass through; any
+ * other becomes MaybeSentError, so the answer never invites a second send.
+ */
+export async function sendOnce<T>(send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (err) {
+    if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError) throw err;
+    // The library says "nothing was sent" only when the session ended before the form was posted.
+    if (err instanceof SessionEndedError && /nothing was sent/i.test(err.message)) throw err;
+    throw new MaybeSentError(err);
+  }
 }
 
 /**
@@ -50,6 +77,9 @@ export function writeError(err: unknown, what: string, check: string): CallToolR
   if (err instanceof WriteRefusedError) return textResult(`Wilma refused it: ${err.message} Nothing changed.`, true);
   if (err instanceof WriteUnconfirmedError) {
     return textResult(`${err.message} It may have gone through: don't send it again. ${check}`, true);
+  }
+  if (err instanceof MaybeSentError) {
+    return textResult(`Something failed while sending ${what} (${err.message}). It may have gone through: don't send it again. ${check}`, true);
   }
   if (err instanceof SessionEndedError) {
     return textResult(
