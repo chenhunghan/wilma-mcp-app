@@ -54,7 +54,7 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 
 ## FAQ
 
-**I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working.
+**I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages.
 
 **My Wilma password changed, or Wilma asks for a two-step code.** Your assistant gives you a one-time sign-in link. Open it and log in on your server's page. The link works for 15 minutes. You never need to reconnect the assistant.
 
@@ -68,7 +68,9 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 
 - The Wilma password, the authenticator key and the session are sealed with AES-GCM in a Durable Object in **your** Cloudflare account. The password goes only to your school's Wilma: the sign-in page accepts only `*.inschool.fi` addresses, where every listed Wilma is.
 - With a saved authenticator key, the server holds both of your Wilma factors. Whoever controls your Cloudflare account or this Worker's code could log in as you. The generated encryption key sits in the same account, so it only protects against a leak of the stored data alone. Saving the key is optional: without it, you get a sign-in link whenever Wilma asks for a code.
-- Sign-in limits: 5 wrong PINs per network lock that network out for 15 minutes. 50 wrong PINs a day from everyone together refuse every PIN until the day is over; connected apps keep working. Wilma logins from the sign-in pages: 5 per sign-in or link, 10 per 15 minutes in all. After Wilma refuses the saved password, tools stop using it until you sign in again.
+- Sign-in limits: 5 wrong PINs per network lock that network out for 15 minutes. 50 wrong PINs from everyone together refuse every PIN for 24 hours from the first; connected apps keep working, and changing `OWNER_PIN` ends it. A sign-in link asks for the PIN too when a Wilma login is already saved. Wilma logins from the sign-in pages: 5 per sign-in or link, 10 per 15 minutes in all. After Wilma refuses the saved password, tools stop using it until you sign in again.
+- A disconnected assistant is refused at once, even if it was renewing its access at that moment.
+- Automatic updates install new releases from this repository. Whoever controls it could change the code that holds your Wilma password, so turn them on only if you trust it, and look at what changed in the release notes.
 - Cloudflare stores no logs of this Worker (`observability` off); nothing logs requests, tool arguments or results.
 - What the assistants read goes to their providers, as when you paste it into a chat.
 - Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask an assistant to log out of Wilma (`wilma_logout`) to use it in the browser.

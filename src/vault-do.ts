@@ -61,6 +61,21 @@ export class WilmaVault extends DurableObject<Env> {
   clearLogin() {
     return this.vault.clearLogin();
   }
+  forgetLogin() {
+    return this.vault.forgetLogin();
+  }
+  settingsEpoch() {
+    return this.vault.settingsEpoch();
+  }
+  bumpSettingsEpoch() {
+    return this.vault.bumpSettingsEpoch();
+  }
+  markGrantRevoked(grantId: string) {
+    return this.vault.markGrantRevoked(grantId);
+  }
+  grantRevoked(grantId: string) {
+    return this.vault.grantRevoked(grantId);
+  }
   loginVersion() {
     return this.vault.loginVersion();
   }

@@ -21,7 +21,8 @@ export async function createSignInLink(
   const issued = await vault.issueLinkNonce();
   if (!issued) return null;
   const { nonce, exp } = issued;
-  const token = await sealer.sign(JSON.stringify({ n: nonce, exp, p: person }));
+  // `t` tells it apart from the other value signed with this key (the Settings cookie)
+  const token = await sealer.sign(JSON.stringify({ t: "link", n: nonce, exp, p: person }));
   return `${origin}/signin?t=${encodeURIComponent(token)}`;
 }
 
@@ -34,16 +35,15 @@ export async function checkSignInLink(
 ): Promise<{ nonce: string; person: string } | null> {
   const payload = await sealer.verify(token);
   if (!payload) return null;
-  let claim: { n?: unknown; exp?: unknown; p?: unknown };
+  let claim: { t?: unknown; n?: unknown; exp?: unknown; p?: unknown };
   try {
     claim = JSON.parse(payload) as typeof claim;
   } catch {
     return null;
   }
-  if (typeof claim.n !== "string" || typeof claim.exp !== "number" || claim.exp <= now) {
+  if (claim.t !== "link" || typeof claim.n !== "string" || typeof claim.exp !== "number" || claim.exp <= now) {
     return null;
   }
-  // Links from before households carry no person: they were the owner's
   const person = typeof claim.p === "string" ? claim.p : "owner";
   return (await vault.peekLinkNonce(claim.n)) ? { nonce: claim.n, person } : null;
 }

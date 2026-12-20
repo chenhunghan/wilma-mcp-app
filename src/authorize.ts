@@ -1,6 +1,8 @@
 /**
  * The sign-in pages: `/authorize` (PIN, then Wilma, skipped when a login
- * is saved) and `/signin?t=…` (the Wilma step alone, from a one-time link).
+ * is saved) and `/signin?t=…` (from a one-time link: the Wilma step, after
+ * the PIN when a login is saved, so a leaked link can't be used to guess the
+ * saved account's password).
  * The Wilma login runs here in the fetch handler, never in the vault, because
  * only the fetch handler is placed in Finland.
  */
@@ -51,7 +53,9 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
   try {
     authRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request);
   } catch (err) {
-    if (err instanceof AuthorizationError && err.redirectTo) {
+    // Errors go back to a chat app we know or to the user's own computer; any
+    // other registered address would make this server an open redirect
+    if (err instanceof AuthorizationError && err.redirectTo && trustedRedirect(err.redirectTo)) {
       return Response.redirect(err.redirectTo, 302);
     }
     return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
@@ -81,17 +85,30 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
   // Opening the link doesn't use it up (previews, reloads): signing in does
   const link = await checkSignInLink(vaultOf(env), sealer, token);
   if (!link) return linkUsedPage();
-  // A link renews the saved login: same Wilma, same username
+  // A link renews the saved login: same Wilma, same username, after the PIN
   const info = await vaultOf(env).loginInfo();
   return startSignIn(request, env, {
     kind: "signin",
-    stage: "wilma",
+    stage: info ? "pin" : "wilma",
+    ...(info && { pinDigits: pinIsDigits(env) }),
     linkNonce: link.nonce,
     ...(info && {
       school: { url: info.baseUrl, name: info.label ?? info.baseUrl },
       username: info.username,
     }),
   });
+}
+
+/** A chat app's callback we know, or a loopback address (an app on the user's own computer). */
+export function trustedRedirect(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (KNOWN_REDIRECTS.includes(`${u.origin}${u.pathname}`)) return true;
+  return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
 }
 
 async function limitStarts(request: Request, env: Env): Promise<Response | null> {
@@ -119,7 +136,8 @@ async function startSignIn(
 }
 
 async function continueSignIn(request: Request, env: Env): Promise<Response> {
-  const form = await request.formData();
+  const form = await request.formData().catch(() => null);
+  if (!form) return errorPage("That request isn't a form from this page.", 400);
   const id = String(form.get("tx") ?? "");
   const tx = /^[\w-]{10,40}$/.test(id) ? await vaultOf(env).getSignIn(id) : null;
   const secret = cookie(request, `${COOKIE}${id}`);
@@ -150,6 +168,12 @@ async function signInStep(
   tx: SignInTransaction,
 ): Promise<Response> {
   const vault = vaultOf(env);
+  // Another tab finished with this link meanwhile
+  if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) {
+    await vault.deleteSignIn(id);
+    return linkUsedPage();
+  }
+
   if (tx.stage === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
     if (!check.ok) {
@@ -157,9 +181,10 @@ async function signInStep(
       return render(id, tx, pinError(check));
     }
     // Already logged in to Wilma (e.g. connecting a second app): done, unless
-    // the owner asked to log in again (another account, a new password)
+    // the owner asked to log in again (another account, a new password). A
+    // sign-in link is for logging in again, so it always goes on.
     const info = await vault.loginInfo();
-    if (info && form.get("relogin") !== "yes") return finish(env, id, tx);
+    if (tx.kind === "authorize" && info && form.get("relogin") !== "yes") return finish(env, id, tx);
     tx.stage = "wilma";
     if (info) {
       tx.school = { url: info.baseUrl, name: info.label ?? info.baseUrl };
@@ -167,12 +192,6 @@ async function signInStep(
     }
     await vault.putSignIn(id, tx);
     return render(id, tx);
-  }
-
-  // Another tab finished with this link meanwhile
-  if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) {
-    await vault.deleteSignIn(id);
-    return linkUsedPage();
   }
 
   if (tx.stage === "wilma" || tx.stage === "school") {
@@ -387,7 +406,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
         c.known
           ? ""
           : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it can read your children's Wilma.</p>`
-      }`
+      }<p class="muted">Continue only if you started connecting from your own chat app just now. Someone else's chat app can send you this page too.</p>`
     : "";
   const hidden = `<input type="hidden" name="tx" value="${escapeHtml(id)}">`;
   const action = tx.kind === "authorize" ? "/authorize" : "/signin";
@@ -407,11 +426,11 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   let title: string;
   let fields: string;
   if (tx.stage === "pin") {
-    title = "Connect to wilma-mcp-app";
-    fields = `<label for="pin">PIN</label>
-<input id="pin" name="pin" class="pin" type="password" ${tx.pinDigits ? `inputmode="numeric" pattern="[0-9]*"` : ""} autocomplete="off" data-1p-ignore data-lpignore="true" required autofocus>
+    title = tx.kind === "authorize" ? "Connect to wilma-mcp-app" : "Log in to Wilma";
+    fields = `${tx.kind === "signin" ? `<p class="muted">First your PIN, then your Wilma password.</p>` : ""}<label for="pin">PIN</label>
+<input id="pin" name="pin" class="pin" type="password" ${tx.pinDigits ? `inputmode="numeric"` : ""} autocomplete="off" data-1p-ignore data-lpignore="true" required autofocus>
 <p class="muted">The PIN you set for this wilma-mcp-app (OWNER_PIN in Cloudflare).</p>
-<label class="muted"><input type="checkbox" name="relogin" value="yes" style="width:auto"> Log in to Wilma again (another account or a new password)</label>
+${tx.kind === "authorize" ? `<label class="muted"><input type="checkbox" name="relogin" value="yes" style="width:auto"> Log in to Wilma again (another account or a new password)</label>` : ""}
 <button type="submit">Continue</button>`;
   } else if (tx.stage === "wilma") {
     title = "Log in to Wilma";
@@ -452,7 +471,7 @@ export function pinError(check: Exclude<PinResult, { ok: true }>): string {
     case "locked":
       return `Too many wrong tries. Try again in ${minutes} minutes.`;
     case "locked-for-all":
-      return `Too many wrong PINs today from many networks, so this server refuses every PIN for now. Try again in ${Math.ceil(minutes / 60)} hours. Apps already connected keep working.`;
+      return `Too many wrong PINs from many networks, so this server refuses every PIN for ${Math.ceil(minutes / 60)} hours. Apps already connected keep working. Changing OWNER_PIN in the Cloudflare dashboard ends this now.`;
     default:
       return "That PIN isn't right.";
   }

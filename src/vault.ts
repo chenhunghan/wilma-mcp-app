@@ -74,9 +74,9 @@ export const LIMITS = {
   maxFailures: 5,
   lockoutMs: 15 * 60_000,
   /**
-   * Wrong PINs from everyone before every PIN is refused until
-   * the day is over: guesses spread over many addresses still run out.
-   * Apps already connected keep working.
+   * Wrong PINs from everyone before every PIN is refused for 24 hours from
+   * the first: guesses spread over many addresses still run out. Apps
+   * already connected keep working, and changing OWNER_PIN starts over.
    */
   maxFailuresPerDay: 50,
   dayMs: 86_400_000,
@@ -93,6 +93,8 @@ export const LIMITS = {
   maxLinksPerHour: 30,
   /** Expired records are swept at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
+  /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
+  revokedMs: 61 * 86_400_000,
 } as const;
 
 type Expiring = { exp: number; sealed: string };
@@ -137,8 +139,10 @@ export class Vault {
 
   /**
    * Constant-time check. 5 failures lock that client (a hash of the IP) out for
-   * 15 minutes, so one network can't lock the owner out; 50 failures a day from
-   * everyone together refuse every PIN for the rest of the day.
+   * 15 minutes, so one network can't lock the owner out; 50 failures from
+   * everyone together refuse every PIN for 24 hours. Only the Cloudflare
+   * account can change OWNER_PIN, so a new PIN clears the counters: the
+   * owner's way out of a lockout someone else caused.
    */
   checkPin(input: string, client = ""): Promise<PinResult> {
     return this.serial(() => this.checkPinNow(input, client));
@@ -147,6 +151,7 @@ export class Vault {
   private async checkPinNow(input: string, client: string): Promise<PinResult> {
     const pin = this.secrets.pin;
     if (!pin || pin.length < LIMITS.minPinLength) return { ok: false, reason: "unset" };
+    await this.resetIfPinChanged(pin);
     const key = `pin:${client}`;
     const now = this.now();
     const day = await this.bucket("pin-day", LIMITS.dayMs);
@@ -175,6 +180,50 @@ export class Vault {
     }
     await this.storage.put(key, { failures, exp: now + LIMITS.lockoutMs });
     return { ok: false, reason: "wrong" };
+  }
+
+  /**
+   * Keyed with the encryption key, so storage alone doesn't give the PIN away
+   * to a 10,000-guess search. A new PIN also closes open Settings pages.
+   */
+  private async resetIfPinChanged(pin: string): Promise<void> {
+    const fingerprint = (await this.sealer.sign(`owner-pin:${pin}`)).split(".")[1];
+    const saved = await this.storage.get<string>("pin-fingerprint");
+    if (saved === fingerprint) return;
+    if (saved !== undefined) {
+      for (const key of (await this.storage.list({ prefix: "pin:" })).keys()) await this.storage.delete(key);
+      await this.storage.delete("rate:pin-day");
+      await this.bumpSettingsEpoch();
+    }
+    await this.storage.put("pin-fingerprint", fingerprint);
+  }
+
+  // ── Settings sessions ─────────────────────────────
+
+  /** Settings cookies carry this; Close settings and a new PIN move it on, which closes every open page. */
+  async settingsEpoch(): Promise<number> {
+    return (await this.storage.get<number>("settings-epoch")) ?? 0;
+  }
+
+  async bumpSettingsEpoch(): Promise<void> {
+    await this.storage.put("settings-epoch", (await this.settingsEpoch()) + 1);
+  }
+
+  // ── Disconnected apps ─────────────────────────────
+
+  /**
+   * A grant the owner disconnected. The OAuth library's revoke can lose to a
+   * token refresh that started before it, which writes the grant back; /mcp
+   * refuses these ids whatever the library still holds.
+   */
+  async markGrantRevoked(grantId: string): Promise<void> {
+    await this.sweep("revoked:");
+    await this.storage.put(`revoked:${grantId}`, { exp: this.now() + LIMITS.revokedMs });
+  }
+
+  async grantRevoked(grantId: string): Promise<boolean> {
+    const rec = await this.storage.get<{ exp: number }>(`revoked:${grantId}`);
+    return !!rec && rec.exp > this.now();
   }
 
   // ── Rate limits ───────────────────────────────────
@@ -290,6 +339,19 @@ export class Vault {
     await this.storage.delete("two-step");
     await this.storage.delete("session");
     await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
+  }
+
+  /**
+   * Settings' Forget: the login, plus everything that could still bring a
+   * password back or start a sign-in: sign-ins in progress (one at the code
+   * step holds the password) and unused sign-in links.
+   */
+  async forgetLogin(): Promise<void> {
+    await this.clearLogin();
+    await this.storage.delete("login-rejected");
+    for (const prefix of ["tx:", "link:"]) {
+      for (const key of (await this.storage.list({ prefix })).keys()) await this.storage.delete(key);
+    }
   }
 
   /** Changes whenever the login is saved or cleared: clients made from an older one are dropped. */

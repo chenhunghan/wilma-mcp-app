@@ -75,8 +75,9 @@ Every conversation with this server starts with about **4,900 tokens** of fixed 
 
 ## Verification
 
-- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list.
-- [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change. Open: no page to list or revoke connected apps.
+- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list, invitation booking.
+- [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change.
+- [x] Second security review (December 2026), after the Settings page. Fixed: a Disconnect undone by a racing token refresh (disconnected grant ids are now refused at `/mcp` and `/token`), no way out of the 24-hour PIN lockout (a new `OWNER_PIN` resets the counters), Forget leaving sign-in links and sign-ins in progress, a sign-in link usable without the PIN to guess the saved password, an open redirect on the OAuth error path, an app's self-chosen name in Settings, one key signing two kinds of value without a type, the PIN field's digits pattern, a missing Origin accepted, a 500 on non-form posts. Not changed: a server-wide cap on sign-in starts (it would let anyone block the owner's sign-ins).
 - [x] Local workerd: setup page, OAuth discovery, registration, 401 without a token, PIN, school choice, browser binding.
 - [x] Browser tests (Chromium, fake Wilma): connect, two-step code, already logged in, one-time link, the cookie renewed on every step, the expired page. Each fails against the two sign-in bugs of December 2026 (cookie set on the first page only; a redirect after the last form post).
 - [ ] A real Wilma login from the deployed Worker (with and without two-step verification).

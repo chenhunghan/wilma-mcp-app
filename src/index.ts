@@ -4,13 +4,14 @@
  * client registration, client metadata documents, PKCE); `/authorize` asks for
  * the owner's PIN and the Wilma login. `/` is the setup page,
  * `/signin` a one-time Wilma sign-in page, `/settings` the owner's page. Never logs requests, tool
- * arguments or results.
+ * arguments or results (only a reason code when a sign-in page refuses a step).
  */
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../package.json" with { type: "json" };
 import { clientKey, handleAuthorize, handleSignInLink } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
+import { grantOf, refreshTokenOf } from "./grants.js";
 import { landing } from "./landing.js";
 import { handleSettings } from "./settings.js";
 import museGuide from "../docs/muse.md";
@@ -51,8 +52,30 @@ async function limitRegistration(request: Request, env: Env): Promise<Response |
   return null;
 }
 
+function refused(): Response {
+  return Response.json(
+    { error: "invalid_token", error_description: "This app was disconnected" },
+    { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' } },
+  );
+}
+
+/**
+ * Disconnected apps (Settings): their grant ids are refused here and at
+ * /token, even if a token refresh that raced the revoke wrote the grant
+ * back into the library's store.
+ */
+async function revokedGrant(env: Env, grant: string | null, ctx: ExecutionContext): Promise<boolean> {
+  if (!grant || !(await vaultOf(env).grantRevoked(grant))) return false;
+  // The library's helpers are on env only inside its handlers, not before it in /token
+  const helpers = env.OAUTH_PROVIDER as Env["OAUTH_PROVIDER"] | undefined;
+  if (helpers) ctx.waitUntil(helpers.revokeGrant(grant, "owner").catch(() => undefined));
+  return true;
+}
+
 const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fetch"]> } = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const token = (ctx as ExecutionContext & { auth?: { token?: string } }).auth?.token;
+    if (await revokedGrant(env, grantOf(token), ctx)) return refused();
     const origin = new URL(request.url).origin;
     return createMcpHandler(() => createServer(pkg.version, env, origin)).fetch(request);
   },
@@ -108,8 +131,14 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/register" && request.method === "POST") {
-      const refused = await limitRegistration(request, env);
-      if (refused) return refused;
+      const limited = await limitRegistration(request, env);
+      if (limited) return limited;
+    }
+    if (url.pathname === "/token" && request.method === "POST") {
+      const grant = grantOf(await refreshTokenOf(request));
+      if (await revokedGrant(env, grant, ctx)) {
+        return Response.json({ error: "invalid_grant", error_description: "This app was disconnected" }, { status: 400 });
+      }
     }
     return providerFor(url.origin).fetch(request, env, ctx);
   },

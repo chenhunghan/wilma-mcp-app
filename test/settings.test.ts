@@ -17,25 +17,30 @@ function memoryStorage(): VaultStorage {
   };
 }
 
-function setup() {
+function setup(opts: { resurrect?: boolean; clientId?: string } = {}) {
   const vault = new Vault(memoryStorage(), { pin: "4821", encryptionKey: KEY });
-  const revokeGrant = vi.fn(async () => {});
+  const clientId = opts.clientId ?? "c1";
+  let grants = [
+    { id: "g1", clientId, userId: "owner", scope: [], metadata: {}, createdAt: 1_766_000_000, redirectUri: "https://agent.meta.ai/api/hatch/oauth/callback" },
+  ];
+  // resurrect: a token refresh that raced the revoke writes the grant back
+  const revokeGrant = vi.fn(async (id: string) => {
+    if (!opts.resurrect) grants = grants.filter((g) => g.id !== id);
+  });
   const env = {
     OWNER_PIN: "4821",
     TOKEN_ENCRYPTION_KEY: KEY,
     VAULT: { idFromName: (n: string) => n, get: () => vault },
     OAUTH_PROVIDER: {
-      listUserGrants: async () => ({
-        items: [
-          { id: "g1", clientId: "c1", userId: "owner", scope: [], metadata: {}, createdAt: 1_766_000_000, redirectUri: "https://agent.meta.ai/api/hatch/oauth/callback" },
-        ],
-      }),
+      listUserGrants: async () => ({ items: grants }),
       lookupClient: async () => ({ clientId: "c1", clientName: "Muse <script>", redirectUris: ["https://agent.meta.ai/api/hatch/oauth/callback"] }),
       revokeGrant,
     },
   } as unknown as Env;
   return { env, vault, revokeGrant };
 }
+
+const noWait = { wait: async () => {} };
 
 const post = (fields: Record<string, string>, headers: Record<string, string> = {}) =>
   new Request(`${ORIGIN}/settings`, {
@@ -67,9 +72,68 @@ describe("Settings page", () => {
     const html = await res.text();
     expect(html).toContain("Muse &lt;script&gt;");
     expect(html).toContain("agent.meta.ai");
-    const after = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test");
+    const after = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", noWait);
     expect(revokeGrant).toHaveBeenCalledWith("g1", "owner");
     expect(await after.text()).toContain("Disconnected");
+  });
+
+  it("refuses a disconnected app from then on, and says so when a refresh wrote its grant back", async () => {
+    const { env, vault, revokeGrant } = setup({ resurrect: true });
+    const { cookie } = await openSettings(env);
+    const after = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", noWait);
+    expect(await vault.grantRevoked("g1")).toBe(true);
+    expect(revokeGrant).toHaveBeenCalledTimes(2);
+    const html = await after.text();
+    expect(html).not.toContain("Disconnected.");
+    expect(html).toContain("refused from now on");
+  });
+
+  it("names an app with a client metadata document by its verified host, not its own name", async () => {
+    const { env } = setup({ clientId: "https://muse.example/oauth/client.json" });
+    const html = await (await openSettings(env)).res.text();
+    expect(html).toContain("<strong>muse.example</strong>");
+    expect(html).not.toContain("Muse &lt;script&gt;");
+  });
+
+  it("closes every open Settings page on Close settings", async () => {
+    const { env, revokeGrant } = setup();
+    const first = await openSettings(env);
+    const second = await openSettings(env);
+    await handleSettings(post({ action: "lock" }, { Cookie: first.cookie }), env, "test");
+    await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: second.cookie }), env, "test", noWait);
+    expect(revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it("refuses a post without Origin unless the browser says it's same-origin", async () => {
+    const { env, revokeGrant } = setup();
+    const { cookie } = await openSettings(env);
+    const bare = (headers: Record<string, string>) =>
+      new Request(`${ORIGIN}/settings`, {
+        method: "POST",
+        headers: { "CF-Connecting-IP": "203.0.113.9", Cookie: cookie, ...headers },
+        body: new URLSearchParams({ action: "disconnect", grant: "g1" }),
+      });
+    expect((await handleSettings(bare({}), env, "test", noWait)).status).toBe(403);
+    expect((await handleSettings(bare({ "Sec-Fetch-Site": "cross-site" }), env, "test", noWait)).status).toBe(403);
+    expect(revokeGrant).not.toHaveBeenCalled();
+    await handleSettings(bare({ "Sec-Fetch-Site": "same-origin" }), env, "test", noWait);
+    expect(revokeGrant).toHaveBeenCalled();
+  });
+
+  it("answers a post that isn't a form with 400, not an error", async () => {
+    const { env } = setup();
+    const res = await handleSettings(
+      new Request(`${ORIGIN}/settings`, { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: "{}" }),
+      env,
+      "test",
+    );
+    expect(res.status).toBe(400);
+  });
+
+  it("doesn't say the PIN is digits", async () => {
+    const { env } = setup();
+    const html = await (await handleSettings(new Request(`${ORIGIN}/settings`), env, "test")).text();
+    expect(html).not.toContain("pattern=");
   });
 
   it("refuses changes without the settings cookie or from another site", async () => {

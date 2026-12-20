@@ -137,4 +137,48 @@ describe("Vault", () => {
     expect(await vault.consumeLinkNonce(nonce)).toBe(true);
     expect(await vault.consumeLinkNonce(nonce)).toBe(false);
   });
+
+  it("starts the PIN counters over when OWNER_PIN changes, and closes Settings", async () => {
+    const storage = memoryStorage();
+    const old = new Vault(storage, { pin: PASS, encryptionKey: KEY });
+    for (let n = 0; n < 20; n++) for (let g = 0; g < 4; g++) await old.checkPin(`wrong${g}`, `client${n}`);
+    expect(await old.checkPin(PASS, "owner")).toMatchObject({ reason: "locked-for-all" });
+    const epoch = await old.settingsEpoch();
+
+    // The owner sets a new PIN in Cloudflare; the Durable Object starts with it
+    const renewed = new Vault(storage, { pin: "7390", encryptionKey: KEY });
+    expect((await renewed.checkPin("7390", "owner")).ok).toBe(true);
+    expect(await renewed.settingsEpoch()).toBe(epoch + 1);
+    expect([...storage.raw.keys()].filter((k) => k.startsWith("pin:"))).toEqual([]);
+    // Same PIN again: nothing resets
+    await renewed.checkPin("wrong", "x");
+    expect((await renewed.checkPin("7390", "owner")).ok).toBe(true);
+    expect(await renewed.settingsEpoch()).toBe(epoch + 1);
+    // The fingerprint isn't the PIN or a plain hash of it
+    expect(JSON.stringify([...storage.raw])).not.toContain("7390");
+  });
+
+  it("forgets the login with sign-ins in progress and unused links", async () => {
+    const storage = memoryStorage();
+    const vault = new Vault(storage, { pin: PASS, encryptionKey: KEY });
+    await vault.saveLogin(login, "{}", false);
+    await vault.markLoginRejected(await vault.loginVersion());
+    await vault.putSignIn("tx1234567890", { kind: "signin", browser: "b", stage: "mfa", password: "hunter2" });
+    const { nonce } = (await vault.issueLinkNonce())!;
+    await vault.forgetLogin();
+    expect(await vault.loadLogin()).toBeNull();
+    expect(await vault.getSignIn("tx1234567890")).toBeNull();
+    expect(await vault.peekLinkNonce(nonce)).toBe(false);
+    expect(storage.raw.has("login-rejected")).toBe(false);
+  });
+
+  it("remembers disconnected grants for longer than a grant can live", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    await vault.markGrantRevoked("g1");
+    expect(await vault.grantRevoked("g1")).toBe(true);
+    expect(await vault.grantRevoked("g2")).toBe(false);
+    now += 60 * 86_400_000;
+    expect(await vault.grantRevoked("g1")).toBe(true);
+  });
 });
