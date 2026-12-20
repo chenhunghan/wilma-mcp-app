@@ -121,7 +121,10 @@ describe("reporting an absence", () => {
     [new NotOfferedError("Wilma doesn't offer an absence report for this child right now."), /Nothing was sent/],
     [new WriteRefusedError("Wilma didn't take the report: Virhe"), /refused it.*Nothing changed/],
     [new WriteUnconfirmedError("Wilma didn't confirm the report."), /don't send it again.*lesson notes/],
-    [new SessionEndedError("Wilma ended the session"), /ended the session.*Nothing was sent/],
+    [new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again."), /ended the session.*Nothing was sent/],
+    // After the form was posted: the confirming read failed, so it may have gone through.
+    [new SessionEndedError(), /may have gone through: don't send it again.*lesson notes/],
+    [new TypeError("fetch failed"), /fetch failed.*may have gone through: don't send it again/],
   ])("says whether anything reached Wilma: %s", async (err, expected) => {
     const { access, writes } = setup();
     writes.send.mockRejectedValueOnce(err);
@@ -131,9 +134,10 @@ describe("reporting an absence", () => {
     expect(writes.send).toHaveBeenCalledOnce();
   });
 
-  it("lets other errors through to the tool's error answer", async () => {
+  it("lets errors before sending through to the tool's error answer", async () => {
     const { access, writes } = setup();
-    writes.send.mockRejectedValueOnce(new TypeError("fetch failed"));
+    writes.prepare.mockRejectedValueOnce(new TypeError("fetch failed"));
     await expect(reportAbsenceWith(access, report, writes)).rejects.toThrow("fetch failed");
+    expect(writes.send).not.toHaveBeenCalled();
   });
 });

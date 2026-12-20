@@ -15,7 +15,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WilmaAccess } from "./vendor/wilmai/agent-data.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
-import { NOTHING_SENT, writeError } from "./writes.js";
+import { NOTHING_SENT, sendOnce, writeError } from "./writes.js";
 
 export const ACTIONS = ["apply", "cancel", "decline", "undo-decline"] as const;
 export type InvitationAction = (typeof ACTIONS)[number];
@@ -155,7 +155,7 @@ export async function answerInvitationWith(
       if (invitation.declined === !undo) {
         return json({ student: who, action: args.action, alreadyDone: true, declined: invitation.declined });
       }
-      const { notice, invitation: after } = await writes.decline(client, args.message_id, { undo });
+      const { notice, invitation: after } = await sendOnce(() => writes.decline(client, args.message_id, { undo }));
       return json({ student: who, action: args.action, done: true, notice, declined: after.declined });
     }
 
@@ -190,9 +190,11 @@ export async function answerInvitationWith(
     const why = blocked(args.action, state, slot);
     if (why) return textResult(`${why} ${NOTHING_SENT}`, true);
 
-    const { notice, invitation: after } = await writes.answer(client, args.message_id, slot.id, args.action, {
-      persons: args.action === "apply" ? args.persons : undefined,
-    });
+    const { notice, invitation: after } = await sendOnce(() =>
+      writes.answer(client, args.message_id, slot.id, args.action, {
+        persons: args.action === "apply" ? args.persons : undefined,
+      }),
+    );
     const updated = after.slots.find((s) => s.id === slot.id) ?? slot;
     return json({ student: who, action: args.action, done: true, notice, slot: slotSummary(updated), state: slotState(updated, now(), after) });
   } catch (err) {
