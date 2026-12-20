@@ -42,6 +42,15 @@ leave messages unread.
 
 Ask the user before enabling `wilma_logout`.
 
+`wilma_invitation_slots` lists an event invitation's times (parents'
+evenings, learning discussions) and opens the invitation, which marks it
+read in Wilma: allow it like `wilma_read_message`.
+
+Never allow-list `wilma_answer_invitation`: it signs a child up for a time,
+cancels one, or declines an invitation in Wilma. Muse must ask the user each
+time. Before calling it, show the user the times from
+`wilma_invitation_slots` and use only the child and time they chose.
+
 Never allow-list a tool that handles a password or a verification code.
 On the Worker, Wilma sign-in happens on the Worker's own `/authorize` and
 `/signin` pages, not through Muse. When a tool returns a sign-in link,

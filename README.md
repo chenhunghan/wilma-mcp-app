@@ -1,6 +1,6 @@
 # wilma-mcp-app
 
-Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
+Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child. It can also book a time for a parents' evening or a learning discussion, after you pick the time. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
 
 > Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
 
@@ -59,6 +59,8 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 **My Wilma password changed, or Wilma asks for a two-step code.** Your assistant gives you a one-time sign-in link. Open it and log in on your server's page. The link works for 15 minutes. You never need to reconnect the assistant.
 
 **Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser.
+
+**Can it change things in Wilma?** One thing only: answering event invitations, such as parents' evenings and learning discussions. Your assistant shows you the free times, and books, cancels or declines only after you choose. Apps ask you before each booking. Everything else is read-only: the server can't send messages or report absences.
 
 **Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 

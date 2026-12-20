@@ -729,7 +729,8 @@ export class WilmaAccess {
     return student ? matchStudents(students, student) : students;
   }
 
-  private async client(student: AccountStudent): Promise<WilmaClient> {
+  /** The child's own client: Wilma's write forms are per child. (wilma-mcp-app: public, for booking.) */
+  async client(student: AccountStudent): Promise<WilmaClient> {
     return (await this.session(student.account)).forStudent(student.studentNumber || null);
   }
 

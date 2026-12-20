@@ -4,6 +4,13 @@ import { z } from "zod";
 import { vaultOf, type Env } from "./env.js";
 import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { searchTenants } from "./vendor/wilmai/tenant-search.js";
+import {
+  ANSWERS_PER_HOUR,
+  answerInvitationSchema,
+  answerInvitationWith,
+  invitationSlotsSchema,
+  invitationSlotsWith,
+} from "./booking.js";
 import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
@@ -19,6 +26,45 @@ export function createServer(version: string, env: Env, origin: string): McpServ
 
   // Attachments come back in the answer; there's no disk to save them to.
   registerWilmaTools(server, { withAccess: (run) => withAccess(env, origin, run) });
+
+  server.registerTool(
+    "wilma_invitation_slots",
+    {
+      title: "Invitation time slots",
+      description:
+        "Every time slot of an event invitation (parents' evening, learning discussion) for one child, with its state: open (can sign up now), chosen (the family's time; chosen-locked: too late to cancel), chosen-by-other (another guardian's choice), taken (the family has another time), full, not-yet, closed. Show the user the open times and let them choose before wilma_answer_invitation. Opening the invitation marks it read in Wilma.",
+      inputSchema: invitationSlotsSchema,
+      annotations: { title: "Invitation time slots", ...READ_ONLY, readOnlyHint: false },
+    },
+    async (args) => withAccess(env, origin, (a) => invitationSlotsWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_answer_invitation",
+    {
+      title: "Answer an event invitation",
+      description:
+        "Changes Wilma: sign one child up for an invitation's time slot, cancel that sign-up, say the family won't attend, or take that back. First show the user the slots from wilma_invitation_slots; call this only for the child and time the user chose, never a time picked for them. Sent once and never retried: if the answer says it's unconfirmed, ask the user to check Wilma instead of sending again.",
+      inputSchema: answerInvitationSchema,
+      annotations: {
+        title: "Answer an event invitation",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) => {
+      const limit = await vaultOf(env).rateLimit("invitation-answers", ANSWERS_PER_HOUR, 3_600_000);
+      if (!limit.ok) {
+        return textResult(
+          `${ANSWERS_PER_HOUR} invitation answers were sent in the last hour, this server's limit. Nothing was sent; try again later.`,
+          true,
+        );
+      }
+      return withAccess(env, origin, (a) => answerInvitationWith(a, args));
+    },
+  );
 
   server.registerTool(
     "wilma_account",
