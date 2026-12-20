@@ -11,7 +11,8 @@
     "check": "tsc --noEmit && tsc --noEmit -p e2e",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "build:check": "wrangler deploy --dry-run --outdir dist"
+    "build:check": "wrangler deploy --dry-run --outdir dist",
+    "check:models": "node scripts/check-models.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",
@@ -25,6 +26,7 @@
     "@playwright/test": "^1.66.1",
     "@types/node": "^22",
     "miniflare": "^5.20261216.0",
+    "tla-ts": "^0.0.23",
     "typescript": "^5.9.3",
     "vitest": "^5.0.3",
     "wrangler": "^4.176.0"

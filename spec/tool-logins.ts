@@ -1,0 +1,39 @@
+// Tool calls and the saved login (src/wilma.ts withAccess and toolAccount,
+// src/vault.ts loginWithVersion and claimToolLogin). Login 1's password is
+// refused by Wilma; the owner may save login 2 at any moment. Each call reads
+// the login and its version, checks the rejected flag, logs in on its turn,
+// and flags its version when Wilma refuses. Race tests: "the saved login and
+// its version", "tool logins".
+const BROKEN_TWO_READS = false;  // login and version read in two steps
+const BROKEN_NO_TURNS = false;   // every call logs in, no claimToolLogin
+const BROKEN_ONE_TURN = false;   // one turn record for all versions: a newer login's turn frees an older one's
+type Call = "c1" | "c2" | "c3";
+let loginId = 1; let version = 1; let rejected = 0; let saved = false;
+let gotLogin = { c1: 0, c2: 0, c3: 0 }; let gotVersion = { c1: 0, c2: 0, c3: 0 };
+let pc = { c1: 0, c2: 0, c3: 0 }; // 0 reading, 2 may log in, 3 refused by Wilma, 4 done
+let turns = { v1: false, v2: false }; // each version's login turn (it outlasts a login)
+let refusedAttempts = 0;
+export const ownerSavesLogin = () => { if (saved) return; loginId = 2; version += 1; saved = true; };
+export const readBoth = (c: Call) => {
+  if (BROKEN_TWO_READS || gotLogin[c] !== 0) return;
+  gotLogin = { ...gotLogin, [c]: loginId }; gotVersion = { ...gotVersion, [c]: version };
+};
+export const readLogin = (c: Call) => { if (!BROKEN_TWO_READS || gotLogin[c] !== 0) return; gotLogin = { ...gotLogin, [c]: loginId }; };
+export const readVersion = (c: Call) => { if (!BROKEN_TWO_READS || gotVersion[c] !== 0) return; gotVersion = { ...gotVersion, [c]: version }; };
+export const checkRejected = (c: Call) => {
+  if (pc[c] !== 0 || gotLogin[c] === 0 || gotVersion[c] === 0) return;
+  pc = { ...pc, [c]: rejected === gotVersion[c] ? 4 : 2 };
+};
+export const logIn = (c: Call) => {
+  if (pc[c] !== 2) return;
+  if (!BROKEN_NO_TURNS) {
+    const v = gotVersion[c] === 1 ? "v1" : "v2";
+    if (rejected === gotVersion[c] || turns[v]) { pc = { ...pc, [c]: 4 }; return; }
+    turns = BROKEN_ONE_TURN ? { v1: v === "v1", v2: v === "v2" } : { ...turns, [v]: true };
+  }
+  if (gotLogin[c] === 1) refusedAttempts += 1;
+  pc = { ...pc, [c]: gotLogin[c] === 1 ? 3 : 4 };
+};
+export const flag = (c: Call) => { if (pc[c] !== 3) return; rejected = gotVersion[c]; pc = { ...pc, [c]: 4 }; };
+export const newLoginNeverFlagged = () => !(saved && rejected === version);
+export const refusedPasswordTriedOnce = () => refusedAttempts <= 1;
