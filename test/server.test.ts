@@ -21,6 +21,7 @@ describe("MCP server", () => {
       [
         "wilma_account",
         "wilma_answer_invitation",
+        "wilma_calendar",
         "wilma_contacts",
         "wilma_find_school",
         "wilma_get_news_attachment",
@@ -47,6 +48,8 @@ describe("MCP server", () => {
     const printout = tools.find((t) => t.name === "wilma_get_printout")!;
     expect(Object.keys(printout.inputSchema.properties ?? {})).not.toContain("save");
     expect(printout.annotations?.readOnlyHint).toBe(true);
+    // The calendar opens only invitations already read, so it changes nothing
+    expect(tools.find((t) => t.name === "wilma_calendar")!.annotations?.readOnlyHint).toBe(true);
     // The one tool that changes Wilma says so, so apps ask before each call
     const answer = tools.find((t) => t.name === "wilma_answer_invitation")!;
     expect(answer.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });

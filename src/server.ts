@@ -11,6 +11,7 @@ import {
   invitationSlotsSchema,
   invitationSlotsWith,
 } from "./booking.js";
+import { calendarSchema, calendarWith } from "./calendar.js";
 import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
@@ -27,6 +28,18 @@ export function createServer(version: string, env: Env, origin: string, updatesL
 
   // Attachments come back in the answer; there's no disk to save them to.
   registerWilmaTools(server, { withAccess: (run) => withAccess(env, origin, run) });
+
+  server.registerTool(
+    "wilma_calendar",
+    {
+      title: "School calendar",
+      description:
+        "Dates for the family calendar from Wilma's own data, per child: exams (with times), school days without lessons or starting or ending 30+ minutes off the usual, invitation times signed up for, and open invitations' sign-up deadlines. Not included: trips, events and holidays announced in bulletins and messages (read wilma_list_news and wilma_list_messages), or a week with no lessons at all. unopenedInvitations weren't opened so they stay unread; wilma_invitation_slots shows their times.",
+      inputSchema: calendarSchema,
+      annotations: { title: "School calendar", ...READ_ONLY },
+    },
+    async (args) => withAccess(env, origin, (a) => calendarWith(a, args)),
+  );
 
   server.registerTool(
     "wilma_invitation_slots",
