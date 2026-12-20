@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.2...wilma-mcp-app-v0.3.0) (2026-12-20)
+
+
+### Features
+
+* remind the assistant to pass on the one-time update link while a copy's automatic updates are off ([b058e81](https://github.com/chenhunghan/wilma-mcp-app/commit/b058e81e75944e92b488ac679dece6da6ffaf3df))
+
+
+### Bug Fixes
+
+* **updater:** keep any branch name Git allows in the setup link ([62396da](https://github.com/chenhunghan/wilma-mcp-app/commit/62396da136f98f1ccea93ebc5a20ab0b8bcf26ad))
+
 ## [0.2.2](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.1...wilma-mcp-app-v0.2.2) (2026-12-20)
 
 
