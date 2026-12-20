@@ -137,13 +137,13 @@ export function examEvents(exams: UpcomingExam[], lessons: ScheduleLesson[], ran
   return exams
     .filter((e) => e.date >= range.from && e.date <= range.to)
     .map((e) => {
-      const lesson = lessons.find(
-        (l) =>
-          l.date === e.date &&
-          ((!!e.subjectCode && l.subjectCode === e.subjectCode) ||
-            (!!e.subject && l.subject === e.subject) ||
-            (courseOf(e.subjectCode) !== null && courseOf(e.subjectCode) === courseOf(l.subjectCode))),
-      );
+      const sameDay = lessons.filter((l) => l.date === e.date);
+      const course = courseOf(e.subjectCode);
+      // The exact code first, then the same course, and only then the subject's name (two courses can share it).
+      const lesson =
+        (e.subjectCode ? sameDay.find((l) => l.subjectCode === e.subjectCode) : undefined) ??
+        (course ? sameDay.find((l) => courseOf(l.subjectCode) === course) : undefined) ??
+        (e.subject ? sameDay.find((l) => l.subject === e.subject) : undefined);
       const time = e.time ?? lesson?.start ?? undefined;
       return {
         date: e.date,
@@ -238,7 +238,8 @@ function toOpen(listings: Listing[], now: Date): { open: Listing[]; unopened: Li
 
 async function childCalendar(client: WilmaClient, range: Range, now: Date) {
   const [lessons, exams, listings] = await Promise.all([
-    client.schedule.list({ from: addDays(mondayOf(range.from), -14), to: range.to }),
+    // Through the last week's Friday: a week counts as known only from its lessons.
+    client.schedule.list({ from: addDays(mondayOf(range.from), -14), to: addDays(mondayOf(range.to), 4) }),
     client.exams.upcoming(),
     client.invitations.list(),
   ]);
@@ -248,6 +249,7 @@ async function childCalendar(client: WilmaClient, range: Range, now: Date) {
     open.map(async (l) => {
       const invitation = (await client.messages.get(l.message.wilmaId)).invitation;
       if (invitation) opened.set(l.message.wilmaId, invitation);
+      else unopened.push(l);
     }),
   );
   const days: string[] = [];
