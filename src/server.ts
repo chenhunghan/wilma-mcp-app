@@ -4,8 +4,8 @@ import { z } from "zod";
 import { vaultOf, type Env } from "./env.js";
 import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { searchTenants } from "./vendor/wilmai/tenant-search.js";
+import { absenceFormSchema, absenceFormWith, reportAbsenceSchema, reportAbsenceWith } from "./absence.js";
 import {
-  ANSWERS_PER_HOUR,
   answerInvitationSchema,
   answerInvitationWith,
   invitationSlotsSchema,
@@ -13,6 +13,7 @@ import {
 } from "./booking.js";
 import { calendarSchema, calendarWith } from "./calendar.js";
 import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
+import { ABSENCE_REPORTS, INVITATION_ANSWERS, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
@@ -60,24 +61,33 @@ export function createServer(version: string, env: Env, origin: string, updatesL
       description:
         "Changes Wilma: answers an event invitation for one child. Show the user the slots from wilma_invitation_slots first, and use only the child and time they chose. Sent once, never retried: if the answer says unconfirmed, ask the user to check Wilma instead of sending again.",
       inputSchema: answerInvitationSchema,
-      annotations: {
-        title: "Answer an event invitation",
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
+      annotations: { title: "Answer an event invitation", ...WRITE_ANNOTATIONS },
     },
-    async (args) => {
-      const limit = await vaultOf(env).rateLimit("invitation-answers", ANSWERS_PER_HOUR, 3_600_000);
-      if (!limit.ok) {
-        return textResult(
-          `${ANSWERS_PER_HOUR} invitation answers were sent in the last hour, this server's limit. Nothing was sent; try again later.`,
-          true,
-        );
-      }
-      return withAccess(env, origin, (a) => answerInvitationWith(a, args));
+    async (args) => (await overWriteLimit(vaultOf(env), INVITATION_ANSWERS)) ?? withAccess(env, origin, (a) => answerInvitationWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_absence_form",
+    {
+      title: "Absence report form",
+      description:
+        "Wilma's absence report form for one child (Ilmoita poissaolosta): the day Wilma will report (Wilma decides: today until 12:00, the next day after), the reasons the school offers, and whether details can be added. Changes nothing. Longer leave is applied for in Wilma, not here.",
+      inputSchema: absenceFormSchema,
+      annotations: { title: "Absence report form", ...READ_ONLY },
     },
+    async (args) => withAccess(env, origin, (a) => absenceFormWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_report_absence",
+    {
+      title: "Report an absence",
+      description:
+        "Changes Wilma: reports one child's absence for the day wilma_absence_form showed; the child's teachers see it. First show the user the child, that day, the reason and any details, and call this only after they say yes. Sent once, never retried: if the answer says unconfirmed, ask the user to check Wilma instead of reporting again.",
+      inputSchema: reportAbsenceSchema,
+      annotations: { title: "Report an absence", ...WRITE_ANNOTATIONS },
+    },
+    async (args) => (await overWriteLimit(vaultOf(env), ABSENCE_REPORTS)) ?? withAccess(env, origin, (a) => reportAbsenceWith(a, args)),
   );
 
   server.registerTool(

@@ -1,6 +1,6 @@
 # wilma-mcp-app
 
-Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also book a time for a parents' evening or a learning discussion, after you pick the time. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
+Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also book a time for a parents' evening or a learning discussion, and report a sick day, after you say yes. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
 
 > Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
 
@@ -62,7 +62,12 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 
 **Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser.
 
-**Can it change things in Wilma?** One thing only: answering event invitations, such as parents' evenings and learning discussions. Your assistant shows you the free times, and books, cancels or declines only after you choose. Apps ask you before each booking. Everything else is read-only: the server can't send messages or report absences.
+**Can it change things in Wilma?** Two things, each only after you say yes:
+
+- **Event invitations**, such as parents' evenings and learning discussions. Your assistant shows you the free times, and books, cancels or declines only after you choose.
+- **Absence reports** ("Ilmoita poissaolosta"). Your assistant tells you the day Wilma will report and the reasons your school offers, then reports it. Wilma picks the day, not the assistant: today until 12:00, tomorrow after that. Longer leave is applied for in Wilma.
+
+Apps ask you before each one, and your server sends each once, never again on its own. Everything else is read-only: the server can't send messages.
 
 **Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 
