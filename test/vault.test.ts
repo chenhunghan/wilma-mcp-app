@@ -18,7 +18,7 @@ function memoryStorage(): VaultStorage & { raw: Map<string, unknown>; rowsListed
   return storage;
 }
 
-const PASS = "correct horse battery";
+const PASS = "4821";
 
 const KEY = "a".repeat(64);
 const login = { baseUrl: "https://example.inschool.fi", username: "parent@example.com", password: "hunter2" };
@@ -26,7 +26,7 @@ const login = { baseUrl: "https://example.inschool.fi", username: "parent@exampl
 describe("Vault", () => {
   it("keeps the login and session sealed, and shows no secrets in loginInfo", async () => {
     const storage = memoryStorage();
-    const vault = new Vault(storage, { passphrase: "pass", encryptionKey: KEY });
+    const vault = new Vault(storage, { pin: "pass", encryptionKey: KEY });
     await vault.saveLogin({ ...login, totpSecret: "GEZDGNBVGY3TQOJQ" }, '{"cookies":[]}', true);
     for (const value of storage.raw.values()) {
       expect(JSON.stringify(value)).not.toContain("hunter2");
@@ -70,30 +70,30 @@ describe("Vault", () => {
     expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
   });
 
-  it("locks out a client after 5 wrong passphrases, not the owner elsewhere", async () => {
-    const vault = new Vault(memoryStorage(), { passphrase: PASS, encryptionKey: KEY });
-    for (let i = 0; i < 4; i++) expect(await vault.checkPassphrase("wrong", "ip1")).toEqual({ ok: false, reason: "wrong" });
-    const fifth = await vault.checkPassphrase("wrong", "ip1");
+  it("locks out a client after 5 wrong PINs, not the owner elsewhere", async () => {
+    const vault = new Vault(memoryStorage(), { pin: PASS, encryptionKey: KEY });
+    for (let i = 0; i < 4; i++) expect(await vault.checkPin("wrong", "ip1")).toEqual({ ok: false, reason: "wrong" });
+    const fifth = await vault.checkPin("wrong", "ip1");
     expect(fifth).toMatchObject({ ok: false, reason: "locked", retryAfterMs: expect.any(Number) });
-    expect((await vault.checkPassphrase(PASS, "ip1")).ok).toBe(false);
-    expect((await vault.checkPassphrase(PASS, "ip2")).ok).toBe(true);
+    expect((await vault.checkPin(PASS, "ip1")).ok).toBe(false);
+    expect((await vault.checkPin(PASS, "ip2")).ok).toBe(true);
   });
 
-  it("refuses every passphrase after 50 wrong ones a day from many addresses", async () => {
+  it("refuses every PIN after 50 wrong ones a day from many addresses", async () => {
     let now = 1_000_000;
-    const vault = new Vault(memoryStorage(), { passphrase: PASS, encryptionKey: KEY }, () => now);
+    const vault = new Vault(memoryStorage(), { pin: PASS, encryptionKey: KEY }, () => now);
     for (let n = 0; n < 500; n++) {
-      for (let g = 0; g < 4; g++) await vault.checkPassphrase(`wrong${g}`, `client${n}`);
+      for (let g = 0; g < 4; g++) await vault.checkPin(`wrong${g}`, `client${n}`);
     }
-    expect(await vault.checkPassphrase(PASS, "owner")).toMatchObject({ ok: false, reason: "locked-for-all" });
+    expect(await vault.checkPin(PASS, "owner")).toMatchObject({ ok: false, reason: "locked-for-all" });
     now += LIMITS.dayMs;
-    expect((await vault.checkPassphrase(PASS, "owner")).ok).toBe(true);
+    expect((await vault.checkPin(PASS, "owner")).ok).toBe(true);
   });
 
-  it("refuses every passphrase when none is set or it's too short", async () => {
-    expect(await new Vault(memoryStorage(), { encryptionKey: KEY }).checkPassphrase("", "ip")).toMatchObject({ reason: "unset" });
-    const short = new Vault(memoryStorage(), { passphrase: "abc", encryptionKey: KEY });
-    expect(await short.checkPassphrase("abc", "ip")).toMatchObject({ ok: false, reason: "unset" });
+  it("refuses every PIN when none is set or it's too short", async () => {
+    expect(await new Vault(memoryStorage(), { encryptionKey: KEY }).checkPin("", "ip")).toMatchObject({ reason: "unset" });
+    const short = new Vault(memoryStorage(), { pin: "abc", encryptionKey: KEY });
+    expect(await short.checkPin("abc", "ip")).toMatchObject({ ok: false, reason: "unset" });
   });
 
   it("caps Wilma logins per sign-in even when requests arrive together", async () => {

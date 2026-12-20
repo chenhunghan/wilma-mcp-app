@@ -2,7 +2,7 @@
  * The self-hosted server's state, in a Durable Object (vault-do.ts): the Wilma
  * login (address, username, password and, if given, the authenticator setup
  * key), the Wilma session (cookies), sign-ins in progress, one-time sign-in
- * links, the passphrase lockout and rate limits.
+ * links, the PIN lockout and rate limits.
  *
  * Wilma has no tokens to hand out: logging in again when Wilma ends a session
  * needs the password, so it's kept, sealed with AES-GCM (TOKEN_ENCRYPTION_KEY,
@@ -54,9 +54,11 @@ export interface SignInTransaction {
    * CIMD domain; `known`: the redirect goes to a chat app we know.
    */
   client?: { name: string; verified: boolean; host: string; known: boolean };
+  /** stage "pin": the PIN is digits only, so phones show a number pad */
+  pinDigits?: boolean;
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
-  stage: "passphrase" | "wilma" | "school" | "mfa";
+  stage: "pin" | "wilma" | "school" | "mfa";
   school?: { url: string; name: string };
   /** stage "school": the Wilmas the search matched */
   choices?: { url: string; name: string }[];
@@ -68,18 +70,18 @@ export interface SignInTransaction {
 }
 
 export const LIMITS = {
-  /** Wrong passphrases from one client (IP) before it's locked out */
+  /** Wrong PINs from one client (IP) before it's locked out */
   maxFailures: 5,
   lockoutMs: 15 * 60_000,
   /**
-   * Wrong passphrases from everyone before every passphrase is refused until
+   * Wrong PINs from everyone before every PIN is refused until
    * the day is over: guesses spread over many addresses still run out.
    * Apps already connected keep working.
    */
   maxFailuresPerDay: 50,
   dayMs: 86_400_000,
-  /** A shorter OWNER_PASSPHRASE is refused, like a missing one */
-  minPassphraseLength: 4,
+  /** A shorter OWNER_PIN is refused, like a missing one */
+  minPinLength: 4,
   /** Sign-ins in progress and one-time links */
   signInMs: 15 * 60_000,
   /** Wilma logins (password or code) per sign-in, and per one-time link */
@@ -95,7 +97,7 @@ export const LIMITS = {
 
 type Expiring = { exp: number; sealed: string };
 
-export type PassphraseResult =
+export type PinResult =
   | { ok: true }
   | { ok: false; reason: "wrong" | "unset" }
   | { ok: false; reason: "locked" | "locked-for-all"; retryAfterMs: number };
@@ -107,7 +109,7 @@ export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "serve
 export class Vault {
   private sealer: Sealer;
   /**
-   * Counters change one at a time: the passphrase comparison awaits WebCrypto,
+   * Counters change one at a time: the PIN comparison awaits WebCrypto,
    * which lets other requests in between reading a count and writing it back.
    */
   private queue: Promise<unknown> = Promise.resolve();
@@ -116,7 +118,7 @@ export class Vault {
   constructor(
     private storage: VaultStorage,
     private secrets: {
-      passphrase?: string;
+      pin?: string;
       /** The key, or a loader for the generated one */
       encryptionKey?: string | (() => Promise<string | undefined>);
     },
@@ -125,7 +127,7 @@ export class Vault {
     this.sealer = new Sealer(secrets.encryptionKey);
   }
 
-  // ── Owner passphrase ──────────────────────────────
+  // ── Owner PIN ─────────────────────────────────────
 
   private serial<T>(run: () => Promise<T>): Promise<T> {
     const next = this.queue.then(run);
@@ -136,18 +138,18 @@ export class Vault {
   /**
    * Constant-time check. 5 failures lock that client (a hash of the IP) out for
    * 15 minutes, so one network can't lock the owner out; 50 failures a day from
-   * everyone together refuse every passphrase for the rest of the day.
+   * everyone together refuse every PIN for the rest of the day.
    */
-  checkPassphrase(input: string, client = ""): Promise<PassphraseResult> {
-    return this.serial(() => this.checkPassphraseNow(input, client));
+  checkPin(input: string, client = ""): Promise<PinResult> {
+    return this.serial(() => this.checkPinNow(input, client));
   }
 
-  private async checkPassphraseNow(input: string, client: string): Promise<PassphraseResult> {
-    const passphrase = this.secrets.passphrase;
-    if (!passphrase || passphrase.length < LIMITS.minPassphraseLength) return { ok: false, reason: "unset" };
-    const key = `passphrase:${client}`;
+  private async checkPinNow(input: string, client: string): Promise<PinResult> {
+    const pin = this.secrets.pin;
+    if (!pin || pin.length < LIMITS.minPinLength) return { ok: false, reason: "unset" };
+    const key = `pin:${client}`;
     const now = this.now();
-    const day = await this.bucket("passphrase-day", LIMITS.dayMs);
+    const day = await this.bucket("pin-day", LIMITS.dayMs);
     if (day.count >= LIMITS.maxFailuresPerDay) {
       return { ok: false, reason: "locked-for-all", retryAfterMs: day.exp - now };
     }
@@ -159,13 +161,13 @@ export class Vault {
     if (state.lockedUntil && state.lockedUntil > now) {
       return { ok: false, reason: "locked", retryAfterMs: state.lockedUntil - now };
     }
-    if (await constantTimeEqual(input, passphrase)) {
+    if (await constantTimeEqual(input, pin)) {
       await this.storage.delete(key);
       return { ok: true };
     }
-    await this.storage.put("rate:passphrase-day", { count: day.count + 1, exp: day.exp });
+    await this.storage.put("rate:pin-day", { count: day.count + 1, exp: day.exp });
     const failures = (state.lockedUntil ? 0 : state.failures) + 1;
-    await this.sweep("passphrase:");
+    await this.sweep("pin:");
     if (failures >= LIMITS.maxFailures) {
       const lockedUntil = now + LIMITS.lockoutMs;
       await this.storage.put(key, { failures: 0, lockedUntil, exp: lockedUntil });

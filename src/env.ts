@@ -2,6 +2,9 @@ import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { WilmaVault } from "./vault-do.js";
 
 export interface Env {
+  /** The owner's PIN, asked for before an app is connected */
+  OWNER_PIN?: string;
+  /** The PIN's earlier name, still read when OWNER_PIN isn't set */
   OWNER_PASSPHRASE?: string;
   /**
    * Optional: seals the Wilma login at rest (`openssl rand -hex 32`, Worker
@@ -17,6 +20,15 @@ export interface Env {
   /** The OAuth provider's clients and grants */
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
+}
+
+export function ownerPin(env: Env): string | undefined {
+  return env.OWNER_PIN || env.OWNER_PASSPHRASE || undefined;
+}
+
+/** A PIN of digits only gets a number pad on phones. */
+export function pinIsDigits(env: Env): boolean {
+  return /^\d+$/.test(ownerPin(env) ?? "");
 }
 
 export function vaultOf(env: Env) {
@@ -41,7 +53,7 @@ let generatedKey: Promise<string> | undefined;
 /**
  * The key that seals the vault: TOKEN_ENCRYPTION_KEY when it's set, else one
  * generated on first use and kept in its own Durable Object ("keyring"), so
- * deploying asks for nothing but the passphrase.
+ * deploying asks for nothing but the PIN.
  */
 export function encryptionKey(env: Env): Promise<string> {
   const secret = env.TOKEN_ENCRYPTION_KEY?.trim();

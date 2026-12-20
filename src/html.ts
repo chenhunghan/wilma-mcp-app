@@ -53,6 +53,7 @@ button.small { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row > * { flex: 1 1 140px; }
 .box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin: 0 0 14px; background: var(--bg); }
+input.pin { font-size: 24px; letter-spacing: 0.4em; text-align: center; max-width: 12em; display: block; }
 details { margin: 0 0 14px; } summary { cursor: pointer; font-weight: 600; }
 `;
 

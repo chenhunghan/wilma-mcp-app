@@ -2,7 +2,7 @@
  * wilma-mcp-app: WilmAI as a self-hosted Cloudflare Worker (remote MCP server).
  * `/mcp` (Streamable HTTP) sits behind OAuth (workers-oauth-provider: dynamic
  * client registration, client metadata documents, PKCE); `/authorize` asks for
- * the owner's passphrase and the Wilma login. `/` is the setup page,
+ * the owner's PIN and the Wilma login. `/` is the setup page,
  * `/signin` a one-time Wilma sign-in page. Never logs requests, tool
  * arguments or results.
  */

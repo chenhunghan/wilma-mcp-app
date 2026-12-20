@@ -3,7 +3,7 @@
  * Claude, with the address to copy. Public: it shows nothing about the login.
  */
 import { keyBytes } from "./crypto.js";
-import type { Env } from "./env.js";
+import { ownerPin, type Env } from "./env.js";
 import { LIMITS } from "./vault.js";
 import { copyScript, escapeHtml, page } from "./html.js";
 
@@ -19,13 +19,16 @@ export async function landing(request: Request, env: Env, version: string): Prom
       () => false,
       () => true,
     ));
-  const warning = !env.OWNER_PASSPHRASE
-    ? `<p class="error" role="alert">Almost ready: this wilma-mcp-app has no password yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PASSPHRASE</code> with a password only you know, at least ${LIMITS.minPassphraseLength} characters long.</p>`
-    : env.OWNER_PASSPHRASE.length < LIMITS.minPassphraseLength
-      ? `<p class="error" role="alert">Not ready: the <code>OWNER_PASSPHRASE</code> secret is shorter than ${LIMITS.minPassphraseLength} characters, so sign-ins refuse it. Set a longer one in the Cloudflare dashboard.</p>`
-    : badKey
-      ? `<p class="error" role="alert">Not ready: the optional <code>TOKEN_ENCRYPTION_KEY</code> secret is too short. Use 64 hex characters (<code>openssl rand -hex 32</code>), or delete it to let wilma-mcp-app make its own key.</p>`
-      : "";
+  const pin = ownerPin(env);
+  const warning = !pin
+    ? `<p class="error" role="alert">Almost ready: this wilma-mcp-app has no PIN yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PIN</code> with a PIN only you know, at least ${LIMITS.minPinLength} characters long.</p>`
+    : pin.length < LIMITS.minPinLength
+      ? `<p class="error" role="alert">Not ready: the <code>OWNER_PIN</code> secret is shorter than ${LIMITS.minPinLength} characters, so sign-ins refuse it. Set a longer one in the Cloudflare dashboard.</p>`
+      : badKey
+        ? `<p class="error" role="alert">Not ready: the optional <code>TOKEN_ENCRYPTION_KEY</code> secret is too short. Use 64 hex characters (<code>openssl rand -hex 32</code>), or delete it to let wilma-mcp-app make its own key.</p>`
+        : !env.OWNER_PIN
+          ? `<p class="muted">The PIN is set under its old name, <code>OWNER_PASSPHRASE</code>. It works; to tidy up, add the same value as <code>OWNER_PIN</code> and delete <code>OWNER_PASSPHRASE</code>.</p>`
+          : "";
   return page({
     title: "Set up wilma-mcp-app",
     body: `<h1>Your wilma-mcp-app is ready</h1>${warning}
@@ -42,7 +45,7 @@ export async function landing(request: Request, env: Env, version: string): Prom
 <p><em>Claude:</em> <em>Customize → Connectors → Add custom connector</em>, paste the address.</p>
 <p class="muted">Add it to as many assistants as you like: they share one Wilma login and one Wilma session.</p></li>
 <li><strong>Connect</strong>
-<p>A sign-in page opens: enter this wilma-mcp-app's password, then log in to your school's Wilma. If your account uses two-step verification, it asks for a code.</p></li>
+<p>A sign-in page opens: enter this wilma-mcp-app's PIN, then log in to your school's Wilma. If your account uses two-step verification, it asks for a code.</p></li>
 <li><strong>Try it</strong>
 <p>Ask: <em>"What do the kids have at school tomorrow?"</em></p></li>
 </ol>

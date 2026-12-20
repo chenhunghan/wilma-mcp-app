@@ -6,7 +6,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
-import { encryptionKey, type Env } from "./env.js";
+import { encryptionKey, ownerPin, type Env } from "./env.js";
 import { Vault, type SignInTransaction, type WilmaLogin } from "./vault.js";
 
 export class WilmaVault extends DurableObject<Env> {
@@ -15,7 +15,7 @@ export class WilmaVault extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.vault = new Vault(ctx.storage, {
-      passphrase: env.OWNER_PASSPHRASE,
+      pin: ownerPin(env),
       encryptionKey: () => encryptionKey(env),
     });
   }
@@ -31,8 +31,8 @@ export class WilmaVault extends DurableObject<Env> {
     return key;
   }
 
-  checkPassphrase(input: string, client: string) {
-    return this.vault.checkPassphrase(input, client);
+  checkPin(input: string, client: string) {
+    return this.vault.checkPin(input, client);
   }
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);

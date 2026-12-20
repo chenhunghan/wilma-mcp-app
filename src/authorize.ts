@@ -1,5 +1,5 @@
 /**
- * The sign-in pages: `/authorize` (passphrase, then Wilma, skipped when a login
+ * The sign-in pages: `/authorize` (PIN, then Wilma, skipped when a login
  * is saved) and `/signin?t=…` (the Wilma step alone, from a one-time link).
  * The Wilma login runs here in the fetch handler, never in the vault, because
  * only the fetch handler is placed in Finland.
@@ -12,13 +12,13 @@ import {
 } from "@wilm-ai/wilma-client/core";
 import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
-import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { encryptionKey, pinIsDigits, vaultOf, type Env } from "./env.js";
 import { escapeHtml, page } from "./html.js";
 import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
 import { outsideFinland } from "./transport.js";
-import { LIMITS, type PassphraseResult, type SignInTransaction } from "./vault.js";
+import { LIMITS, type PinResult, type SignInTransaction } from "./vault.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { tryLogin } from "./wilma.js";
 
@@ -67,7 +67,8 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
       host: consent.redirectHost,
       known: !consent.redirectIsLoopback && KNOWN_REDIRECTS.includes(authRequest.redirectUri),
     },
-    stage: "passphrase",
+    stage: "pin",
+    pinDigits: pinIsDigits(env),
   });
 }
 
@@ -137,11 +138,11 @@ async function signInStep(
   tx: SignInTransaction,
 ): Promise<Response> {
   const vault = vaultOf(env);
-  if (tx.stage === "passphrase") {
-    const check = await vault.checkPassphrase(String(form.get("passphrase") ?? ""), await clientKey(request));
+  if (tx.stage === "pin") {
+    const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
     if (!check.ok) {
       await vault.putSignIn(id, tx);
-      return render(id, tx, passphraseError(check));
+      return render(id, tx, pinError(check));
     }
     // Already logged in to Wilma (e.g. connecting a second app): done, unless
     // the owner asked to log in again (another account, a new password)
@@ -191,13 +192,13 @@ async function signInStep(
     }
     if (!tx.school) return render(id, tx, "Pick your school's Wilma.");
     if (!username || !password) return render(id, tx, "Enter your Wilma username and password.");
-    // A one-time link renews the saved login; another account needs the passphrase
+    // A one-time link renews the saved login; another account needs the PIN
     const saved = tx.kind === "signin" ? await vault.loginInfo() : null;
     if (saved && (saved.baseUrl !== tx.school.url || foldName(saved.username) !== foldName(username))) {
       return render(
         id,
         tx,
-        `This server is connected to ${saved.label ?? saved.baseUrl} as ${saved.username}. To use another Wilma account, connect again from your chat app and tick "Log in to Wilma again" after the password.`,
+        `This server is connected to ${saved.label ?? saved.baseUrl} as ${saved.username}. To use another Wilma account, connect again from your chat app and tick "Log in to Wilma again" under the PIN.`,
       );
     }
     // Wilma gets the saved spelling, not a look-alike that folds to it
@@ -388,11 +389,11 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <p class="muted">Kept encrypted on this server so it can log in again when Wilma ends the session. It goes only to your school's Wilma.</p>`;
   let title: string;
   let fields: string;
-  if (tx.stage === "passphrase") {
+  if (tx.stage === "pin") {
     title = "Connect to wilma-mcp-app";
-    fields = `<label for="passphrase">wilma-mcp-app password</label>
-<input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required autofocus>
-<p class="muted">The password chosen when this wilma-mcp-app was set up (OWNER_PASSPHRASE).</p>
+    fields = `<label for="pin">PIN</label>
+<input id="pin" name="pin" class="pin" type="password" ${tx.pinDigits ? `inputmode="numeric" pattern="[0-9]*"` : ""} autocomplete="off" data-1p-ignore data-lpignore="true" required autofocus>
+<p class="muted">The PIN you set for this wilma-mcp-app (OWNER_PIN in Cloudflare).</p>
 <label class="muted"><input type="checkbox" name="relogin" value="yes" style="width:auto"> Log in to Wilma again (another account or a new password)</label>
 <button type="submit">Continue</button>`;
   } else if (tx.stage === "wilma") {
@@ -428,17 +429,17 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   });
 }
 
-function passphraseError(check: Exclude<PassphraseResult, { ok: true }>): string {
+function pinError(check: Exclude<PinResult, { ok: true }>): string {
   const minutes = "retryAfterMs" in check ? Math.ceil(check.retryAfterMs / 60_000) : 0;
   switch (check.reason) {
     case "unset":
-      return `This server's password (OWNER_PASSPHRASE) isn't set, or is shorter than ${LIMITS.minPassphraseLength} characters. Set a longer one in the Cloudflare dashboard, then try again.`;
+      return `This server's PIN (OWNER_PIN) isn't set, or is shorter than ${LIMITS.minPinLength} characters. Set it in the Cloudflare dashboard, then try again.`;
     case "locked":
       return `Too many wrong tries. Try again in ${minutes} minutes.`;
     case "locked-for-all":
-      return `Too many wrong passwords today from many networks, so this server refuses every password for now. Try again in ${Math.ceil(minutes / 60)} hours. Apps already connected keep working.`;
+      return `Too many wrong PINs today from many networks, so this server refuses every PIN for now. Try again in ${Math.ceil(minutes / 60)} hours. Apps already connected keep working.`;
     default:
-      return "That password isn't right.";
+      return "That PIN isn't right.";
   }
 }
 

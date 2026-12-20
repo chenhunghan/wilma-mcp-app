@@ -56,7 +56,7 @@ Report what you found in a few short sentences.
 
 ## Privacy
 
-Never ask for `OWNER_PASSPHRASE`, a Wilma password or a verification code
+Never ask for the `OWNER_PIN`, a Wilma password or a verification code
 in chat. Those only go on the Worker's own pages. Muse never sees them.
 
 Wilma allows one session per account. This Worker's session is shared by
