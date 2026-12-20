@@ -89,6 +89,12 @@ describe("prefilledUrl", () => {
     expect(bootstrap.prefilledUrl("someone/my-copy", "x?y", template)).toContain("/new/main?");
   });
 
+  it("keeps any branch name Git allows, encoded, and nested names as path segments", () => {
+    expect(bootstrap.prefilledUrl("someone/my-copy", "production+stable", template)).toContain("/new/production%2Bstable?");
+    expect(bootstrap.prefilledUrl("someone/my-copy", "fix#1", template)).toContain("/new/fix%231?");
+    expect(bootstrap.prefilledUrl("someone/my-copy", "release/2027", template)).toContain("/new/release/2027?");
+  });
+
   it("returns null when the workflow is too long for a URL", () => {
     expect(bootstrap.prefilledUrl("someone/my-copy", "main", template.repeat(4))).toBeNull();
   });
@@ -154,6 +160,11 @@ describe("updatesOffVar", () => {
   it("names the copy and branch while the workflow is missing", () => {
     const env = { GITHUB_REPOSITORY: "someone/my-copy", GITHUB_REF_NAME: "main" };
     expect(bootstrap.updatesOffVar({ root: copy(false), env })).toBe("someone/my-copy#main");
+  });
+
+  it("keeps a branch name with characters Git allows", () => {
+    const env = { GITHUB_REPOSITORY: "someone/my-copy", GITHUB_REF_NAME: "production+stable" };
+    expect(bootstrap.updatesOffVar({ root: copy(false), env })).toBe("someone/my-copy#production+stable");
   });
 
   it("says unknown when the build can't tell the repository", () => {

@@ -34,7 +34,10 @@ export async function handleUpdates(request: Request, env: Env, template: string
   if (!env.UPDATES_OFF || !pathname.startsWith(PREFIX) || !sameText(pathname.slice(PREFIX.length), await token(env))) {
     return new Response("Not found", { status: 404 });
   }
-  const [repo, branch] = env.UPDATES_OFF.split("#");
+  // Repository names can't hold "#"; branch names can
+  const cut = env.UPDATES_OFF.indexOf("#");
+  const repo = cut < 0 ? env.UPDATES_OFF : env.UPDATES_OFF.slice(0, cut);
+  const branch = cut < 0 ? "" : env.UPDATES_OFF.slice(cut + 1);
   const url = repo === "unknown" ? null : prefilledUrl(repo, branch || "main", template);
   if (url) {
     return new Response(null, { status: 302, headers: { Location: url, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });

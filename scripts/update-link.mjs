@@ -26,11 +26,18 @@ export function compactWorkflow(template) {
 }
 
 /** Prefilled GitHub new-file URL, or null if it would be too long. */
+/** A name `git check-ref-format --branch` accepts. */
+export function isBranchName(name) {
+  if (typeof name !== "string" || !name || name === "@" || name.startsWith("-")) return false;
+  if (/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|\.$|^\/|\/$/.test(name)) return false;
+  return name.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
+}
+
 export function prefilledUrl(repo, branch, template) {
   if (!OWNER_REPO.test(repo ?? "")) return null;
-  const safeBranch = /^[\w./-]+$/.test(branch ?? "") ? branch : "main";
+  const path = isBranchName(branch) ? branch.split("/").map(encodeURIComponent).join("/") : "main";
   const url =
-    `https://github.com/${repo}/new/${safeBranch}` +
+    `https://github.com/${repo}/new/${path}` +
     `?filename=${encodeURIComponent(WORKFLOW_PATH)}` +
     `&value=${encodeURIComponent(compactWorkflow(template))}`;
   return url.length <= MAX_URL_LENGTH ? url : null;
