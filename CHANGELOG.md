@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.4.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.3.0...wilma-mcp-app-v0.4.0) (2026-12-20)
+
+
+### Features
+
+* a school calendar from Wilma's own dates ([96dab0a](https://github.com/chenhunghan/wilma-mcp-app/commit/96dab0a8fba610f8f5a297dce6e71dcc9cc2feee))
+* answer messages and write new ones with Wilma's own forms ([3dfa56d](https://github.com/chenhunghan/wilma-mcp-app/commit/3dfa56d06062dc53794a91743c7607fe4d87e8c6))
+* report a child's absence through Wilma's own form ([a6024aa](https://github.com/chenhunghan/wilma-mcp-app/commit/a6024aa0782f5c9d619de219afd4cdfbee8f61f9))
+
+
+### Bug Fixes
+
+* exact course codes first, the range's last week known, no invitation dropped ([23f9b15](https://github.com/chenhunghan/wilma-mcp-app/commit/23f9b15f5a432b2de281e94adeb686d5082f7418))
+* find a recipient by any name Wilma lists it under ([749677b](https://github.com/chenhunghan/wilma-mcp-app/commit/749677b12181d1458612668c7221802c8e384e93))
+* keep the invitation action's type inside the send ([daf198f](https://github.com/chenhunghan/wilma-mcp-app/commit/daf198f778a2e48ca8772efedeae70837e88882b))
+* know the child's own teachers without the 'all own teachers' recipient ([5fefae1](https://github.com/chenhunghan/wilma-mcp-app/commit/5fefae192845ca16938287778ba2c6f2d2842cf9))
+* list only the child's own groups by default ([a0aa9e1](https://github.com/chenhunghan/wilma-mcp-app/commit/a0aa9e164ba38a1dc926819867c279dfd55f0355))
+* never invite a second message or answer after a failed confirmation ([04acc73](https://github.com/chenhunghan/wilma-mcp-app/commit/04acc73cad252ce3fb569c1229cdf70346543750))
+* never invite a second send when a send fails after posting ([2bf3d9d](https://github.com/chenhunghan/wilma-mcp-app/commit/2bf3d9d6b0d67a0443036cdac7e08902e27e48e3))
+* place exams by course and keep invitations the calendar can't place ([65c405a](https://github.com/chenhunghan/wilma-mcp-app/commit/65c405af89ab04141f3085ce3f1277e3b0483c2b))
+* record a login Wilma refused while confirming a send ([bf88774](https://github.com/chenhunghan/wilma-mcp-app/commit/bf88774bf9f6c09526f6b83677cc686a2fd10470))
+
 ## [0.3.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.2...wilma-mcp-app-v0.3.0) (2026-12-20)
 
 
