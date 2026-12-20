@@ -1,62 +1,66 @@
 # wilma-mcp-app
 
-Your own [WilmAI](https://github.com/aikarjal/wilmai) on Cloudflare Workers: Wilma, Finland's school system, as a remote MCP server for **ChatGPT, Muse and Claude** on the web, desktop and phone. One Worker serves every assistant you connect, and they share one Wilma login and one Wilma session.
+Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
 
-> Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) and WilmAI's MCP tools (MIT).
+> Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
 
-**Status: spike.** It works end to end in development; real-account checks are listed under [Verification](#verification).
+## What you need
 
-## How it works
-
-- **MCP over Streamable HTTP** at `https://<your-worker>/mcp`, behind OAuth 2.1 (dynamic client registration, client metadata documents, PKCE) from `@cloudflare/workers-oauth-provider`. Each assistant connects with its own grant.
-- **Sign-in on the Worker's own page:** this server's PIN (`OWNER_PIN`), then your school's Wilma, username and password. If the account uses two-step verification, the page asks for a code, and offers to save the authenticator setup key so it never has to ask again. Assistants never see the password or codes.
-- **The same tools and JSON as `wilma mcp`:** WilmAI's tool layer is copied into `src/vendor/wilmai` with five changed import lines and two widened types (see its README), running on `@wilm-ai/wilma-client/core`. Tools: summary, schedule, homework, exams, grades, gradebook, lesson notes and their summary, contacts, messages, news and attachments, printouts, plus this server's `wilma_account`, `wilma_find_school`, `wilma_login` (a one-time sign-in link) and `wilma_logout`.
-- **One Wilma session for every assistant.** Wilma allows one session per account. The session (cookies) is kept sealed in a Durable Object, and every request continues it; Wilma's own redirect to its login page triggers one new login.
-
-### Runs in Finland
-
-Some cities' Wilmas (Helsinki, Vantaa, Turku…) are behind a Cloudflare rule that refuses requests reaching Cloudflare outside Finland. MCP requests come from the assistants' servers, mostly in the US, so a Worker would normally run there. Measured from Workers placed in three regions (`GET /token`, the step before any password is sent):
-
-| Worker placement | Ran in | Helsinki | Vantaa | Espoo | Turku |
-|---|---|---|---|---|---|
-| `aws:us-east-1` | Ashburn | 403 | 403 | 200 | 403 |
-| `aws:eu-central-1` | Frankfurt | 403 | 403 | 200 | 200 |
-| `gcp:europe-north1` | Helsinki | 200 | 200 | 200 | 200 |
-
-So `wrangler.jsonc` sets `"placement": { "mode": "targeted", "region": "gcp:europe-north1" }`. Cloudflare may still move a Worker during maintenance, and the client reads some 403s as "this Wilma doesn't show that". So every Wilma reply's `cf-ray` (which names the data center) is checked, and a reply through anything other than `WILMA_ALLOWED_COLOS` (default `HEL`) fails with "try again in a few minutes" instead of an empty answer. Wilma requests are only made from the Worker's `fetch` handler, never from the Durable Object or a cron job, because placement doesn't apply to those.
+- A free [Cloudflare](https://dash.cloudflare.com/sign-up) account.
+- A free [GitHub](https://github.com/signup) account. Cloudflare copies wilma-mcp-app into it, and your server deploys from that copy.
+- Your Wilma username and password.
 
 ## Deploy
 
-Needs a Cloudflare account (the free plan works for the spike) and Node 20+.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/chenhunghan/wilma-mcp-app)
 
-```sh
-npm install
-npx wrangler secret put OWNER_PIN   # a PIN only you know, at least 4 characters
-npm run deploy                             # or: cf deploy
-```
+1. Click **Deploy to Cloudflare** and sign in to Cloudflare, or sign up.
+2. Connect GitHub when Cloudflare asks. Tick **Create private Git repository**.
+3. Leave the project name, the KV namespace and the build and deploy commands as they are.
+4. Enter **OWNER_PIN**: a PIN only you know, at least 4 characters. This is the only field you fill in. You enter the PIN each time you connect an assistant.
+5. Click **Deploy**. When it finishes, open your server's address, `https://wilma-mcp-app.<you>.workers.dev`. The page shows the next steps and the address to copy.
 
-Open `https://wilma-mcp-app.<you>.workers.dev` for the setup steps. Optional: `TOKEN_ENCRYPTION_KEY` (`openssl rand -hex 32`) before the first sign-in; without it the Worker generates its key once.
+Never type your PIN or your Wilma password into a chat. They go only on your server's own pages.
 
-### Add it to your assistants
+## Connect your assistant
 
-- **ChatGPT:** Settings → developer mode, then add an app with `https://<your-worker>/mcp` and OAuth.
-- **Muse:** paste this, with your address (the Worker serves the setup guide at `/muse.md`, with your host filled in, so it works while this repo is private):
+Your server's page shows each step with a **Copy** button. You can connect as many assistants as you like. They share one Wilma login and one Wilma session.
+
+- **Muse:** copy the Muse prompt from your server's page and paste it into Muse. It looks like this:
 
   ```text
-  Install wilma-mcp-app. My Worker is https://wilma-mcp-app.<you>.workers.dev
-  Follow https://wilma-mcp-app.<you>.workers.dev/muse.md for the setup.
+  Install wilma-mcp-app. My Worker is https://wilma-mcp-app.<you>.workers.dev. Follow https://wilma-mcp-app.<you>.workers.dev/muse.md for the setup.
   ```
 
-- **Claude:** Customize → Connectors → Add custom connector, paste the address.
+  Your server serves the setup guide at `/muse.md`. Muse reads it and connects.
+- **ChatGPT:** turn on developer mode in Settings. Then add an app with your address, `https://wilma-mcp-app.<you>.workers.dev/mcp`, and OAuth sign-in.
+- **Claude:** go to *Customize → Connectors → Add custom connector* and paste the same address.
 
-## Develop
+A sign-in page then opens on your server. Enter your PIN, pick your school's Wilma, and log in. If your Wilma account uses two-step verification, the page asks for a code. It also offers to save the authenticator setup key, so it never asks again. The next assistant you connect needs only the PIN.
 
-```sh
-cp .dev.vars.example .dev.vars    # WILMA_ALLOWED_COLOS empty: your machine isn't Cloudflare's HEL
-npm run dev
-npm test                          # unit tests (vault, two-step codes, transport, schools, tool list)
-npm run check                     # TypeScript
-```
+## Turn on automatic updates (one time)
+
+Cloudflare's copy of wilma-mcp-app leaves out the update job. Add it once:
+
+1. In Cloudflare, open your Worker and find the build log of the first deploy (*Workers & Pages → wilma-mcp-app → Deployments*).
+2. Find **"One-time step to turn on weekly auto-updates"** and open its link. GitHub opens with the file filled in.
+3. Click **Commit changes**.
+
+From then on your copy checks for a new release every Monday, and Cloudflare redeploys your server. Your PIN, your saved Wilma login and your connected assistants stay as they are. To update right away: GitHub → your copy → *Actions* → **Update wilma-mcp-app** → *Run workflow*.
+
+## Settings
+
+Your server has a Settings page at `/settings`, behind your PIN. There you can see and disconnect connected assistants, log out of Wilma, and forget the saved Wilma login. Your assistant can give you its address.
+
+## FAQ
+
+**I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working.
+
+**My Wilma password changed, or Wilma asks for a two-step code.** Your assistant gives you a one-time sign-in link. Open it and log in on your server's page. The link works for 15 minutes. You never need to reconnect the assistant.
+
+**Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser.
+
+**Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 
 ## Privacy
 
@@ -67,29 +71,9 @@ npm run check                     # TypeScript
 - What the assistants read goes to their providers, as when you paste it into a chat.
 - Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask an assistant to log out of Wilma (`wilma_logout`) to use it in the browser.
 
-## Upstream
+## For developers
 
-The aim is to give back to WilmAI rather than fork it. Candidates, each small and runtime-neutral:
-
-1. Export the school list (or a search) from `@wilm-ai/wilma-client/core`; today it's read with `node:fs` and not exported.
-2. A Workers transport example, with an optional "only these data centers" check.
-3. A runtime-neutral MCP tool layer (definitions as data, registered by each host with its own SDK version), so this repo can drop `src/vendor/wilmai`.
-4. An optional lock next to `sharedSession`, so two processes don't log in at once.
-5. Tool output size: measure, then trim (see below).
-
-### Output size
-
-Every conversation with this server starts with about **4,900 tokens** of fixed context: about 680 for the server instructions and about 4,200 for the 20 tool definitions (`wilma_schedule` 1,483 characters, `wilma_grades` 1,244, `wilma_summary` 1,233). Tool answers are compact JSON without bookkeeping fields, with default limits. Their real sizes still need measuring with a real family's data. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
-
-## Verification
-
-- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list.
-- [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change. Open: no page to list or revoke connected apps.
-- [x] Local workerd: setup page, OAuth discovery, registration, 401 without a token, PIN, school choice, browser binding.
-- [ ] A real Wilma login from the deployed Worker (with and without two-step verification).
-- [ ] `wilma_summary` and the other tools with real data; answer sizes per tool.
-- [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
-- [ ] Free-plan limits: subrequests (50 per call) and CPU time on a family with several children.
+How it works, the Finland placement measurements, local development, releases, upstream plans and the verification checklist are in [docs/developers.md](docs/developers.md).
 
 ## License
 

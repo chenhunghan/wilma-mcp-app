@@ -5,6 +5,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "wilma-mcp-app",
   "main": "src/index.ts",
+  // Explicit: the Deploy to Cloudflare flow can leave workers.dev disabled,
+  // which leaves the Worker with no public address. Don't rely on the default.
+  "workers_dev": true,
   // docs/muse.md is served at /muse.md, so Muse can read it while the repo is private
   "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "compatibility_date": "2026-10-01",
@@ -15,7 +18,8 @@
   "placement": { "mode": "targeted", "region": "gcp:europe-north1" },
   "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "WilmaVault" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WilmaVault"] }],
-  // The OAuth provider's clients and grants (created on first deploy)
+  // The OAuth provider's clients and grants. No id: Cloudflare creates the
+  // namespace on the first deploy (also from the Deploy to Cloudflare button).
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "vars": {
     // Wilma answers through these Cloudflare data centers only; anything else
