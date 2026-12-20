@@ -91,6 +91,8 @@ interface Entry {
   composePath: string;
   /** Wilma lists it as one of the child's own: a supervisor, a group, an own teacher, a guardian, the child. */
   own: boolean;
+  /** Other names Wilma gives the same recipient ("Korhonen Sari (KOR)"), for searching. */
+  aliases: string[];
 }
 
 /** Everyone Wilma offers this child's guardian to write to, once each, the child's own people first. */
@@ -99,7 +101,8 @@ async function recipientsOf(client: WilmaClient): Promise<Entry[]> {
   // The child's own teachers: the list behind its "all own teachers" group
   const ownGroup = all.find((r) => r.kind === "group" && /[?&]r_ownteachers=/.test(r.composePath))?.group;
   const isOwn = (r: MessageRecipient) => (r.kind === "teacher" ? !!ownGroup && r.group === ownGroup : r.kind !== "staff");
-  const rank = (r: MessageRecipient) => ({ group: 0, teacher: 1, guardian: 2, student: 3 })[r.kind as string] ?? 4;
+  const ranks: Partial<Record<MessageRecipient["kind"], number>> = { group: 0, teacher: 1, guardian: 2, student: 3 };
+  const rank = (r: MessageRecipient) => ranks[r.kind] ?? 4;
   const ordered: { r: MessageRecipient; role?: string; own: boolean }[] = [
     ...details.supervisors.flatMap((s) => (s.recipient ? [{ r: s.recipient, role: s.role, own: true }] : [])),
     ...details.messageGroups.map((r) => ({ r, own: true })),
@@ -109,14 +112,18 @@ async function recipientsOf(client: WilmaClient): Promise<Entry[]> {
       .map((r) => ({ r, own: true })),
     ...all.filter((r) => !isOwn(r)).map((r) => ({ r, own: false })),
   ];
-  const seen = new Set<string>();
-  const out: Entry[] = [];
+  const byKey = new Map<string, Entry>();
   for (const { r, role, own } of ordered) {
     const to = recipientKey(r.composePath);
-    if (!to || seen.has(to)) continue;
-    seen.add(to);
-    out.push({ to, name: r.name, kind: r.kind, ...(role ? { role } : { group: r.group }), composePath: r.composePath, own });
+    if (!to) continue;
+    const known = byKey.get(to);
+    if (known) {
+      if (r.name !== known.name && !known.aliases.includes(r.name)) known.aliases.push(r.name);
+      continue;
+    }
+    byKey.set(to, { to, name: r.name, kind: r.kind, ...(role ? { role } : { group: r.group }), composePath: r.composePath, own, aliases: [] });
   }
+  const out = [...byKey.values()];
   return out;
 }
 
@@ -127,7 +134,9 @@ export async function messageRecipientsWith(access: Access, args: z.infer<typeof
   const entries = await recipientsOf(client);
   if (!args.search) return json({ student: who, recipients: entries.filter((e) => e.own).map(shown) });
   const needle = args.search.trim().toLowerCase();
-  const found = entries.filter((e) => e.name.toLowerCase().includes(needle) || (e.role ?? e.group ?? "").toLowerCase().includes(needle));
+  const found = entries.filter((e) =>
+    [e.name, ...e.aliases, e.role ?? e.group ?? ""].some((name) => name.toLowerCase().includes(needle)),
+  );
   return json({
     student: who,
     recipients: found.slice(0, SEARCH_LIMIT).map(shown),
