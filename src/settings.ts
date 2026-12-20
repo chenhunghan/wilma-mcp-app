@@ -6,9 +6,10 @@
  * another site can't press the buttons.
  */
 import { Sealer } from "./crypto.js";
-import { encryptionKey, vaultOf, type Env } from "./env.js";
+import { encryptionKey, ownerPin, vaultOf, type Env } from "./env.js";
 import { escapeHtml, page } from "./html.js";
 import { clientKey, pinError } from "./authorize.js";
+import { pinFingerprint } from "./vault.js";
 import { logout } from "./wilma.js";
 
 const COOKIE = "__Host-wmsettings";
@@ -22,7 +23,10 @@ export async function handleSettings(request: Request, env: Env, version: string
   const origin = new URL(request.url).origin;
   const sealer = new Sealer(() => encryptionKey(env));
   const vault = vaultOf(env);
-  const open = await isOpen(request, sealer, await vault.settingsEpoch());
+  // The PIN in env is the current one as soon as it changes; the vault learns it only at its next PIN check
+  const pin = ownerPin(env);
+  const pinMark = pin ? await pinFingerprint(sealer, pin) : null;
+  const open = pinMark !== null && (await isOpen(request, sealer, await vault.settingsEpoch(), pinMark));
   if (request.method !== "POST") return open ? settingsPage(env, version) : pinPage();
 
   if (!sameOrigin(request, origin)) return message("This change didn't come from this page. Open Settings again.", 403);
@@ -34,7 +38,7 @@ export async function handleSettings(request: Request, env: Env, version: string
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
     if (!check.ok) return pinPage(pinError(check));
     const res = await settingsPage(env, version);
-    const token = await sealer.sign(JSON.stringify({ t: "settings", e: await vault.settingsEpoch(), exp: Date.now() + OPEN_MS }));
+    const token = await sealer.sign(JSON.stringify({ t: "settings", e: await vault.settingsEpoch(), p: pinMark, exp: Date.now() + OPEN_MS }));
     res.headers.append("Set-Cookie", `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${OPEN_MS / 1000}`);
     return res;
   }
@@ -50,10 +54,8 @@ export async function handleSettings(request: Request, env: Env, version: string
   if (action === "disconnect") {
     const grant = String(form.get("grant") ?? "");
     if (!/^[\w-]{1,128}$/.test(grant)) return settingsPage(env, version, undefined, "No such app.");
-    const gone = await disconnect(env, grant, deps.wait);
-    return gone
-      ? settingsPage(env, version, "Disconnected. That app has to connect again, with your PIN, to read Wilma.")
-      : settingsPage(env, version, undefined, "That app is refused from now on, but it still shows as connected. Press Disconnect again in a minute.");
+    await disconnect(env, grant, deps.wait);
+    return settingsPage(env, version, "Disconnected. That app has to connect again, with your PIN, to read Wilma.");
   }
   if (action === "logout") {
     const ended = await logout(env).catch(() => false);
@@ -82,29 +84,29 @@ function sameOrigin(request: Request, origin: string): boolean {
 export const REVOKE_AGAIN_MS = 2_000;
 
 /**
- * Refused by /mcp first (a refresh racing the revoke can write the grant back
- * in the OAuth library), then revoked, twice, and checked.
+ * Refused by /mcp and /token first, so it's disconnected from then on, then
+ * revoked twice. A token refresh racing the revoke can still write the grant
+ * back in the OAuth library; it stays refused, and the list leaves it out.
  */
 export async function disconnect(
   env: Env,
   grant: string,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-): Promise<boolean> {
+): Promise<void> {
   await vaultOf(env).markGrantRevoked(grant);
   await env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
   await wait(REVOKE_AGAIN_MS);
   await env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
-  return !(await connectedApps(env)).some((a) => a.grant === grant);
 }
 
-async function isOpen(request: Request, sealer: Sealer, epoch: number): Promise<boolean> {
+async function isOpen(request: Request, sealer: Sealer, epoch: number, pinMark: string): Promise<boolean> {
   const token = cookie(request, COOKIE);
   if (!token) return false;
   const payload = await sealer.verify(token);
   if (!payload) return false;
   try {
-    const claim = JSON.parse(payload) as { t?: unknown; e?: unknown; exp?: unknown };
-    return claim.t === "settings" && claim.e === epoch && typeof claim.exp === "number" && claim.exp > Date.now();
+    const claim = JSON.parse(payload) as { t?: unknown; e?: unknown; p?: unknown; exp?: unknown };
+    return claim.t === "settings" && claim.e === epoch && claim.p === pinMark && typeof claim.exp === "number" && claim.exp > Date.now();
   } catch {
     return false;
   }
@@ -176,8 +178,12 @@ async function connectedApps(env: Env): Promise<App[]> {
     grants.push(...page.items);
     cursor = page.cursor;
   } while (cursor && grants.length < 500);
+  // A disconnected app's grant that a racing refresh wrote back: refused anyway, so not listed, and revoked again
+  const vault = vaultOf(env);
+  const revoked = await Promise.all(grants.map((g) => vault.grantRevoked(g.id)));
+  await Promise.all(grants.filter((_, i) => revoked[i]).map((g) => env.OAUTH_PROVIDER.revokeGrant(g.id, "owner").catch(() => undefined)));
   const apps = await Promise.all(
-    grants.map(async (g): Promise<App> => {
+    grants.filter((_, i) => !revoked[i]).map(async (g): Promise<App> => {
       // A client metadata document's id is its URL: that host is verified, the name in it isn't
       const cimd = g.clientId.startsWith("https://");
       const client = cimd ? null : await env.OAUTH_PROVIDER.lookupClient(g.clientId).catch(() => null);

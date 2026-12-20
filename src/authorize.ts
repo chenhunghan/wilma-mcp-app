@@ -307,7 +307,8 @@ async function attemptLogin(
     return linkUsedPage();
   }
 
-  await vault.saveLogin(
+  const saved = await vault.saveLoginFor(
+    id,
     {
       baseUrl: school.url,
       ...(school.name !== school.url && { label: school.name }),
@@ -318,7 +319,10 @@ async function attemptLogin(
     client.exportSession(),
     inMfa,
   );
-  return finish(env, id, tx);
+  if (!saved) {
+    return errorPage("This sign-in ended while Wilma answered (another tab finished it, or the login was deleted in Settings). Nothing was saved.", 409);
+  }
+  return finish(env, id, tx, true);
 }
 
 function loginError(err: unknown, inMfa: boolean, withKey: boolean): string {
@@ -377,11 +381,12 @@ async function resolveSchool(query: string): Promise<Resolved> {
   }
 }
 
-async function finish(env: Env, id: string, tx: SignInTransaction): Promise<Response> {
+/** `claimed`: saveLoginFor already finished (deleted) the sign-in for this request. */
+async function finish(env: Env, id: string, tx: SignInTransaction, claimed = false): Promise<Response> {
   const clear = `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
   // Two requests can reach the end together (a double click): the one that
   // removed the sign-in finishes it, so an app is connected once
-  if (!(await vaultOf(env).deleteSignIn(id))) {
+  if (!claimed && !(await vaultOf(env).deleteSignIn(id))) {
     return page({
       title: "Already done",
       body: `<h1>Already done</h1><p>This sign-in finished in another tab or with an earlier click. Go back to your chat app.</p>`,

@@ -95,7 +95,7 @@ describe("one sign-in link", () => {
     const { env, vault } = setup();
     const link = (await createSignInLink(vault, new Sealer(KEY), ORIGIN))!;
     const [a, b] = [await open(await handleSignInLink(new Request(link), env)), await open(await handleSignInLink(new Request(link), env))];
-    const save = vi.spyOn(vault, "saveLogin");
+    const save = vi.spyOn(vault, "saveLoginFor");
     const fields = { school: "Helsingin kaupunki", username: "parent", password: "pw-1" };
     const answers = await Promise.all([handleSignInLink(post("/signin", a, fields), env), handleSignInLink(post("/signin", b, fields), env)]);
     expect(save).toHaveBeenCalledTimes(1);
@@ -129,6 +129,30 @@ describe("a finished sign-in stays finished", () => {
     const third = await handleAuthorize(post("/authorize", page, { pin: PIN }), env);
     expect(completeAuthorization).toHaveBeenCalledTimes(1);
     expect(third.status).toBe(400);
+  });
+});
+
+describe("Forget", () => {
+  it("wins over a sign-in that was logging in to Wilma when Forget was pressed", async () => {
+    const { env, vault, completeAuthorization } = setup();
+    const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
+    await handleAuthorize(post("/authorize", page, { pin: PIN }), env);
+    vi.mocked(tryLogin).mockImplementationOnce(async () => {
+      // The owner presses Forget in Settings while Wilma answers this login
+      await vault.forgetLogin();
+      return { status: "ok", client: { exportSession: () => "{}" } } as never;
+    });
+    await handleAuthorize(post("/authorize", page, { school: "Helsingin kaupunki", username: "parent", password: "pw-1" }), env);
+    expect(await vault.loadLogin()).toBeNull();
+    expect(completeAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("isn't undone by a tool call saving its Wilma session afterwards", async () => {
+    const { vault } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    await vault.forgetLogin();
+    await vault.saveSession('{"cookies":["from a tool call in flight"]}');
+    expect(await vault.loadSession()).toBeNull();
   });
 });
 
