@@ -1,0 +1,37 @@
+// The prefilled GitHub link that adds the update workflow to a copy. No
+// imports, so the build script (Node) and the Worker share it.
+
+export const WORKFLOW_PATH = ".github/workflows/update-wilma-mcp-app.yml";
+export const TEMPLATE_PATH = "docs/update-wilma-mcp-app.yml";
+// Prefilled-editor URLs much beyond this get truncated by browsers/GitHub.
+const MAX_URL_LENGTH = 7500;
+
+export const OWNER_REPO = /^[\w.-]+\/[\w.-]+$/;
+
+/**
+ * The workflow as it goes into the prefilled editor: comments and blank
+ * lines stripped, because the full file URL-encodes past GitHub's practical
+ * URL length limit. A header points back at the commented template.
+ */
+export function compactWorkflow(template) {
+  const lines = template
+    .split("\n")
+    .filter((line) => line.trim() && !line.trimStart().startsWith("#"));
+  return [
+    "# Weekly auto-update for your wilma-mcp-app copy.",
+    `# Commented original: ${TEMPLATE_PATH} in this repository.`,
+    ...lines,
+    "",
+  ].join("\n");
+}
+
+/** Prefilled GitHub new-file URL, or null if it would be too long. */
+export function prefilledUrl(repo, branch, template) {
+  if (!OWNER_REPO.test(repo ?? "")) return null;
+  const safeBranch = /^[\w./-]+$/.test(branch ?? "") ? branch : "main";
+  const url =
+    `https://github.com/${repo}/new/${safeBranch}` +
+    `?filename=${encodeURIComponent(WORKFLOW_PATH)}` +
+    `&value=${encodeURIComponent(compactWorkflow(template))}`;
+  return url.length <= MAX_URL_LENGTH ? url : null;
+}

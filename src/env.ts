@@ -16,6 +16,8 @@ export interface Env {
    * "HEL"). Empty turns the check off (local development).
    */
   WILMA_ALLOWED_COLOS?: string;
+  /** Set by the build while the copy lacks its update workflow: "owner/repo#branch" or "unknown" */
+  UPDATES_OFF?: string;
   VAULT: DurableObjectNamespace<WilmaVault>;
   /** The OAuth provider's clients and grants */
   OAUTH_KV: KVNamespace;
