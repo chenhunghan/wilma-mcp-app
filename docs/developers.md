@@ -44,7 +44,11 @@ cp .dev.vars.example .dev.vars    # then set OWNER_PIN
 npm run dev                       # turns the data-center check off: your machine isn't Cloudflare's HEL
 npm test                          # unit tests (vault, two-step codes, transport, schools, tool list, deploy config, updater)
 npm run check                     # TypeScript
+npx playwright install chromium   # once
+npm run test:e2e                  # browser tests of the sign-in pages (below)
 ```
+
+`npm run test:e2e` runs the Worker as it deploys (wrangler's bundle in Miniflare, in memory) with a fake Wilma behind its outbound fetch and a fake chat app, and drives Chromium through the sign-in pages: connecting an app (with and without two-step verification, and already logged in), a one-time sign-in link, and the sign-in cookie. Every page must load without a CSP violation or console error. Where Playwright's Chromium can't be installed, `E2E_CHROMIUM_PATH` points it at another Chromium build.
 
 `.dev.vars.example` lists only `OWNER_PIN`, because the Deploy to Cloudflare form asks for every variable in it. `npm run dev` sets `WILMA_ALLOWED_COLOS` to empty with `--var` instead.
 
@@ -74,6 +78,7 @@ Every conversation with this server starts with about **4,900 tokens** of fixed 
 - [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list.
 - [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change. Open: no page to list or revoke connected apps.
 - [x] Local workerd: setup page, OAuth discovery, registration, 401 without a token, PIN, school choice, browser binding.
+- [x] Browser tests (Chromium, fake Wilma): connect, two-step code, already logged in, one-time link, the cookie renewed on every step, the expired page. Each fails against the two sign-in bugs of December 2026 (cookie set on the first page only; a redirect after the last form post).
 - [ ] A real Wilma login from the deployed Worker (with and without two-step verification).
 - [ ] `wilma_summary` and the other tools with real data; answer sizes per tool.
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).

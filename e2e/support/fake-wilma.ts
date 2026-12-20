@@ -1,0 +1,124 @@
+/**
+ * A fake Wilma for the Worker's outbound fetch (Miniflare's outboundService).
+ * It answers what @wilm-ai/wilma-client/core asks for at login, in the same
+ * shapes: the login page's hidden fields, GET /token, POST /login, the
+ * two-step page and its OTP check, and the roles API for session checks.
+ */
+
+export interface FakeAccount {
+  username: string;
+  password: string;
+  /** Set: the account has two-step verification and this is the right code */
+  otp?: string;
+}
+
+export const WILMA_HOST = "helsinki.inschool.fi";
+
+export class FakeWilma {
+  /** Every request the Worker made, method and path, for assertions */
+  readonly requests: { method: string; host: string; path: string }[] = [];
+  /** Logins Wilma accepted: the password step and, for two-step accounts, the code */
+  readonly accepted: { username: string; password: string; otp?: string }[] = [];
+  private tokens = new Set<string>();
+  /** Session id → state: "mfa" until the code is checked, then "active" */
+  private sessions = new Map<string, { state: "mfa" | "active"; username: string; formkey?: string }>();
+  private serial = 0;
+
+  constructor(private accounts: FakeAccount[]) {}
+
+  /** Requests to anything other than this Wilma */
+  get strayRequests() {
+    return this.requests.filter((r) => r.host !== WILMA_HOST);
+  }
+
+  readonly fetch = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search });
+    if (url.host !== WILMA_HOST) return new Response("Not the fake Wilma", { status: 502 });
+    const route = `${request.method} ${url.pathname}`;
+    const session = this.session(request);
+
+    switch (route) {
+      case "GET /login":
+        // SESSIONID empty: the client then asks GET /token for it, as with today's Wilma
+        return html(`<form action="/login" method="post">
+<input type="hidden" name="returnpath" value="">
+<input type="text" name="Login" value="">
+<input type="password" name="Password" value="">
+<input type="hidden" name="SESSIONID" value="">
+<input type="submit" name="submit" value="Kirjaudu sisään">
+</form>`);
+
+      case "GET /token": {
+        const token = `login-${++this.serial}`;
+        this.tokens.add(token);
+        return Response.json({ Wilma2LoginID: token, ApiVersion: 19 });
+      }
+
+      case "POST /login": {
+        const form = new URLSearchParams(await request.text());
+        const token = form.get("SESSIONID") ?? "";
+        if (!this.tokens.delete(token)) return redirect("/?loginfailed");
+        const account = this.accounts.find(
+          (a) => a.username === form.get("Login") && a.password === form.get("Password"),
+        );
+        if (!account) return redirect("/?loginfailed");
+        const sid = `sid-${++this.serial}`;
+        if (account.otp) {
+          this.sessions.set(sid, { state: "mfa", username: account.username, formkey: `fk-${++this.serial}` });
+          return redirect("/mfa", sid);
+        }
+        this.sessions.set(sid, { state: "active", username: account.username });
+        this.accepted.push({ username: account.username, password: account.password });
+        return redirect("/", sid);
+      }
+
+      case "GET /mfa":
+        if (session?.state !== "mfa") return redirect("/login");
+        return html(`<form><input type="hidden" name="formkey" id="mfa-formkey" value="${session.formkey}">
+<input name="otp" inputmode="numeric"></form>`);
+
+      case "POST /api/v1/accounts/me/mfa/otp/check": {
+        const form = new URLSearchParams(await request.text());
+        if (session?.state !== "mfa" || form.get("formkey") !== session.formkey) {
+          return Response.json({ statusCode: 403, payload: { success: false } }, { status: 403 });
+        }
+        const otp = (JSON.parse(form.get("payload") ?? "{}") as { otp?: string }).otp;
+        const account = this.accounts.find((a) => a.username === session.username)!;
+        if (otp !== account.otp) return Response.json({ statusCode: 200, payload: { success: false } });
+        session.state = "active";
+        this.accepted.push({ username: account.username, password: account.password, otp });
+        return Response.json({ statusCode: 200, payload: { success: true } });
+      }
+
+      case "GET /":
+        if (session?.state !== "active") return redirect("/login");
+        return html(`<form id="logout-form" action="/logout" method="post"><input type="hidden" name="formkey" value="logout-key"></form>`);
+
+      case "GET /api/v1/accounts/me/roles":
+        if (session?.state !== "active") return Response.json({ statusCode: 401 }, { status: 401 });
+        return Response.json({ statusCode: 200, payload: [{ name: session.username, type: "guardian", primaryUsrId: 1 }] });
+
+      default:
+        return new Response("Not found", { status: 404 });
+    }
+  };
+
+  private session(request: Request) {
+    const sid = /(?:^|;\s*)Wilma2SID=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+    return sid ? this.sessions.get(sid) : undefined;
+  }
+}
+
+function html(body: string): Response {
+  return new Response(`<!doctype html><html><body>${body}</body></html>`, {
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+/** Wilma answers its form posts with 303s; a session cookie comes with a login */
+function redirect(location: string, sid?: string): Response {
+  const headers = new Headers({ Location: `https://${WILMA_HOST}${location}` });
+  if (sid) headers.append("Set-Cookie", `Wilma2SID=${sid}; Path=/; Secure; HttpOnly`);
+  return new Response(null, { status: 303, headers });
+}
