@@ -1,0 +1,29 @@
+{
+  "name": "wilma-mcp-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted WilmAI on Cloudflare Workers: Wilma (Finnish school system) as a remote MCP server for ChatGPT, Muse and Claude.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "build:check": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "@wilm-ai/wilma-client": "^1.12.1",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261028.1",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.3",
+    "wrangler": "^4.176.0"
+  }
+}

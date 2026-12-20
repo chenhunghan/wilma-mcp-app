@@ -1,0 +1,26 @@
+// wilma-mcp-app as a self-hosted Cloudflare Worker (remote MCP server).
+// Keep changes rare: deployed copies get resource IDs written into this file.
+// Never rename the bindings or the Durable Object class; migrations are append-only.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wilma-mcp-app",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Some cities' Wilmas (Helsinki, Vantaa, Turku…) only answer requests that
+  // reach Cloudflare in Finland. This runs the Worker's fetch handler near
+  // Google's Hamina region, which Cloudflare serves from Helsinki (HEL).
+  "placement": { "mode": "targeted", "region": "gcp:europe-north1" },
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "WilmaVault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WilmaVault"] }],
+  // The OAuth provider's clients and grants (created on first deploy)
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "vars": {
+    // Wilma answers through these Cloudflare data centers only; anything else
+    // is refused before it can be mistaken for "nothing to show". Empty: no check.
+    "WILMA_ALLOWED_COLOS": "HEL"
+  },
+  // School data: Cloudflare stores no logs of this Worker (`wrangler tail` still works live)
+  "observability": { "enabled": false, "logs": { "enabled": false, "invocation_logs": false } },
+  "upload_source_maps": false
+}

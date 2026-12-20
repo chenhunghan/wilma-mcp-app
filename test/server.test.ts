@@ -1,0 +1,56 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { describe, expect, it } from "vitest";
+import type { Env } from "../src/env.js";
+import { createServer } from "../src/server.js";
+
+async function connect() {
+  const server = createServer("test", {} as Env, "https://wilma.example.workers.dev");
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(clientSide);
+  return client;
+}
+
+describe("MCP server", () => {
+  it("lists WilmAI's tools plus this server's own", async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name).sort();
+    expect(names).toEqual(
+      [
+        "wilma_account",
+        "wilma_contacts",
+        "wilma_find_school",
+        "wilma_get_news_attachment",
+        "wilma_get_printout",
+        "wilma_gradebook",
+        "wilma_grades",
+        "wilma_homework",
+        "wilma_lesson_notes",
+        "wilma_lesson_notes_summary",
+        "wilma_list_messages",
+        "wilma_list_news",
+        "wilma_list_printouts",
+        "wilma_login",
+        "wilma_logout",
+        "wilma_read_message",
+        "wilma_read_news",
+        "wilma_schedule",
+        "wilma_summary",
+        "wilma_upcoming_exams",
+      ].sort(),
+    );
+    // No disk on a Worker: the attachment tools have no save option and stay read-only
+    const printout = tools.find((t) => t.name === "wilma_get_printout")!;
+    expect(Object.keys(printout.inputSchema.properties ?? {})).not.toContain("save");
+    expect(printout.annotations?.readOnlyHint).toBe(true);
+  });
+
+  it("finds schools without a login", async () => {
+    const client = await connect();
+    const result = await client.callTool({ name: "wilma_find_school", arguments: { query: "Espoo" } });
+    const text = (result.content as { type: string; text: string }[])[0].text;
+    expect(JSON.parse(text).wilmas[0].url).toBe("https://espoo.inschool.fi");
+  });
+});

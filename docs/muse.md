@@ -1,0 +1,63 @@
+# Install wilma-mcp-app in Muse
+
+This file is for Muse, the user's personal agent. A user will paste a
+short prompt with only their Worker URL. Read this file and do the rest.
+Do not ask the user to paste the details below.
+
+## The user's Worker
+
+The user gives one value: their Worker URL, e.g.
+`https://wilma-mcp-app.<you>.workers.dev`
+
+Replace `<host>` below with that real host. Never invent a host.
+
+## Connect it
+
+Use the custom-connector setup flow. Save it as `custom.wilma`.
+
+- MCP endpoint: `https://<host>/mcp`
+- Resource: `https://<host>/mcp`
+- Authorize: `https://<host>/authorize`
+- Token: `https://<host>/token`
+- Registration: `https://<host>/register`
+- Provider slug: `wilma` (`custom.wilma`)
+- Auth: OAuth 2.0 authorization code + PKCE, dynamic client registration
+- Token endpoint auth method: `none` (no client secret)
+- Scopes: none
+- API host: `<host>`
+- Transport: Streamable HTTP only. The local WilmAI (`npx @wilm-ai/wilma-cli mcp`,
+  the `wilma` CLI and skill) does not apply here.
+
+## Tools
+
+List tools first. From their descriptions and annotations, not
+just their names, allow-list only read-only tools: tools that
+fetch, report, or check status, and do not change anything
+in Wilma.
+
+`wilma_read_message` marks a message as read in Wilma: allow it, but
+prefer `wilma_summary` or `wilma_list_messages` in routines, which
+leave messages unread.
+
+Ask the user before enabling `wilma_logout`.
+
+Never allow-list a tool that handles a password or a verification code.
+On the Worker, Wilma sign-in happens on the Worker's own `/authorize` and
+`/signin` pages, not through Muse. When a tool returns a sign-in link,
+give it to the user exactly.
+
+## Verify
+
+1. Run `wilma_account`.
+2. Run `wilma_summary`.
+
+Report what you found in a few short sentences.
+
+## Privacy
+
+Never ask for `OWNER_PASSPHRASE`, a Wilma password or a verification code
+in chat. Those only go on the Worker's own pages. Muse never sees them.
+
+Wilma allows one session per account. This Worker's session is shared by
+every assistant connected to it; logging in to Wilma in a browser ends it,
+and the next tool call logs in again (which logs the browser out).

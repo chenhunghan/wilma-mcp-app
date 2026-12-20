@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
+OWNER_PASSPHRASE=choose-a-long-password
+# Optional: 64 hex characters (openssl rand -hex 32). Without it a key is generated once.
+# TOKEN_ENCRYPTION_KEY=
+# Local dev runs from your own machine, not Cloudflare's Helsinki data center:
+WILMA_ALLOWED_COLOS=
