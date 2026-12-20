@@ -12,6 +12,7 @@ Changes from upstream, kept as small as possible so they're easy to re-sync:
 - In `mcp-tools.ts`, the two attachment tools' handlers take `save?: unknown` instead of `save?: boolean` (SDK v2 infers `unknown` for the conditionally added field; the handlers only test it for truthiness).
 - `tenant-search.ts` gets the school list from the Worker's `tenants.ts` (the bundled `tenant_list.json`) instead of the client's Node-only `listTenants`.
 - `session-store.ts` holds only the `SessionStore` interface; the store itself is the Worker's vault.
+- `mcp-tools.ts` already carries two changes proposed upstream and not yet merged there: shorter instructions and tool descriptions ([aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33)) and shorter MCP answers ([aikarjal/wilmai#34](https://github.com/aikarjal/wilmai/pull/34): bulletins every child gets listed once under `shared`, lessons by day, no default values). When re-syncing, take upstream's version of those once it has them.
 
 `downloads.ts` and `session-keys.ts` are unchanged; under `nodejs_compat` their
 `node:` imports load, and the file-writing helper is never called.
