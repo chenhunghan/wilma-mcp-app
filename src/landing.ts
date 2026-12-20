@@ -33,7 +33,9 @@ export async function landing(request: Request, env: Env, version: string): Prom
 <button type="button" data-copy="${escapeHtml(url)}">Copy address</button></li>
 <li><strong>Add it to your assistant</strong>
 <p><em>ChatGPT:</em> turn on developer mode in Settings, then add an app with this address and OAuth sign-in.</p>
-<p><em>Muse:</em> paste the setup prompt from the wilma-mcp-app README with this address.</p>
+<p><em>Muse:</em> paste this into Muse:</p>
+<code class="url">Install wilma-mcp-app. My Worker is ${escapeHtml(origin)}. Follow ${escapeHtml(origin)}/muse.md for the setup.</code>
+<button type="button" class="secondary" data-copy="Install wilma-mcp-app. My Worker is ${escapeHtml(origin)}. Follow ${escapeHtml(origin)}/muse.md for the setup.">Copy Muse prompt</button>
 <p><em>Claude:</em> <em>Customize → Connectors → Add custom connector</em>, paste the address.</p>
 <p class="muted">Add it to as many assistants as you like: they share one Wilma login and one Wilma session.</p></li>
 <li><strong>Connect</strong>

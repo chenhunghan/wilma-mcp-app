@@ -12,6 +12,7 @@ import pkg from "../package.json" with { type: "json" };
 import { clientKey, handleAuthorize, handleSignInLink } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
 import { landing } from "./landing.js";
+import museGuide from "../docs/muse.md";
 import { createServer } from "./server.js";
 
 export { WilmaVault } from "./vault-do.js";
@@ -61,6 +62,12 @@ const site: ExportedHandler<Env> = {
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/signin") return handleSignInLink(request, env);
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
+    if (pathname === "/muse.md" && request.method === "GET") {
+      const host = new URL(request.url).host;
+      return new Response(museGuide.replaceAll("<host>", host), {
+        headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
     return new Response("Not found", { status: 404 });
   },
 };

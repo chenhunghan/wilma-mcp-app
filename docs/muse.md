@@ -9,7 +9,8 @@ Do not ask the user to paste the details below.
 The user gives one value: their Worker URL, e.g.
 `https://wilma-mcp-app.<you>.workers.dev`
 
-Replace `<host>` below with that real host. Never invent a host.
+Replace `<host>` below with that real host. Never invent a host. (Read from
+the Worker's own `/muse.md`, the host is already filled in.)
 
 ## Connect it
 

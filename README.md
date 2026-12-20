@@ -40,11 +40,11 @@ Open `https://wilma-mcp-app.<you>.workers.dev` for the setup steps. Optional: `T
 ### Add it to your assistants
 
 - **ChatGPT:** Settings → developer mode, then add an app with `https://<your-worker>/mcp` and OAuth.
-- **Muse:** paste this, with your address:
+- **Muse:** paste this, with your address (the Worker serves the setup guide at `/muse.md`, with your host filled in, so it works while this repo is private):
 
   ```text
   Install wilma-mcp-app. My Worker is https://wilma-mcp-app.<you>.workers.dev
-  Follow https://raw.githubusercontent.com/chenhunghan/wilma-mcp-app/main/docs/muse.md for the setup.
+  Follow https://wilma-mcp-app.<you>.workers.dev/muse.md for the setup.
   ```
 
 - **Claude:** Customize → Connectors → Add custom connector, paste the address.
