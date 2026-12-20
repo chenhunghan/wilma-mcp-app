@@ -16,11 +16,19 @@ the Worker's own `/muse.md`, the host is already filled in.)
 
 Use the custom-connector setup flow. Save it as `custom.wilma`.
 
-- MCP endpoint: `https://<host>/mcp`
-- Resource: `https://<host>/mcp`
-- Authorize: `https://<host>/authorize`
-- Token: `https://<host>/token`
-- Registration: `https://<host>/register`
+Muse's connector fields. Copy each address exactly; each one is different:
+
+- `authorization_url`: `https://<host>/authorize` (adding
+  `?resource=https%3A%2F%2F<host>%2Fmcp` is fine)
+- `registration_url`: `https://<host>/register`, never `/token`
+- `redirect_uri`: Muse's own callback
+- `issuer_domain` and `domains`: `<host>`
+
+Other addresses:
+
+- MCP endpoint and resource: `https://<host>/mcp`
+- Token: `https://<host>/token`, only for exchanging the code after sign-in.
+  Registration sent here fails with "Missing required parameters".
 - Provider slug: `wilma` (`custom.wilma`)
 - Auth: OAuth 2.0 authorization code + PKCE, dynamic client registration
 - Token endpoint auth method: `none` (no client secret)
@@ -28,6 +36,10 @@ Use the custom-connector setup flow. Save it as `custom.wilma`.
 - API host: `<host>`
 - Transport: Streamable HTTP only. The local WilmAI (`npx @wilm-ai/wilma-cli mcp`,
   the `wilma` CLI and skill) does not apply here.
+
+Before you open the sign-in link, check: `registration_url` ends in
+`/register` and `authorization_url` contains `/authorize`. If not, fix them
+first.
 
 ## Tools
 
