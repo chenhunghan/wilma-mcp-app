@@ -1,7 +1,7 @@
 /**
  * Answering an event invitation (a parents' evening, a learning discussion):
  * sign up for a time slot, cancel that sign-up, say the family won't attend,
- * or take that back. The only tool here that changes something in Wilma.
+ * or take that back.
  *
  * The writes are @wilm-ai/wilma-client/write's: each reads the invitation,
  * posts Wilma's own form once and reads the invitation back. This file checks
@@ -10,20 +10,12 @@
  * sent, and never sends twice.
  */
 import { finnishParts, slotState, type WilmaClient } from "@wilm-ai/wilma-client/core";
-import {
-  NotOfferedError,
-  WriteRefusedError,
-  WriteUnconfirmedError,
-  answerInvitation,
-  declineInvitation,
-} from "@wilm-ai/wilma-client/write";
-import { SessionEndedError } from "@wilm-ai/wilma-client/core";
+import { answerInvitation, declineInvitation } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WilmaAccess } from "./vendor/wilmai/agent-data.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
-
-export const ANSWERS_PER_HOUR = 20;
+import { NOTHING_SENT, writeError } from "./writes.js";
 
 export const ACTIONS = ["apply", "cancel", "decline", "undo-decline"] as const;
 export type InvitationAction = (typeof ACTIONS)[number];
@@ -71,8 +63,6 @@ function slotSummary(slot: Slot) {
   };
 }
 
-const NOTHING_SENT = "Nothing was sent to Wilma.";
-
 /** Why a slot can't take this action now, as advice for the assistant; null when it can. */
 function blocked(action: "apply" | "cancel", state: string, slot: Slot): string | null {
   if (action === "apply") {
@@ -103,25 +93,6 @@ function blocked(action: "apply" | "cancel", state: string, slot: Slot): string 
     default:
       return "The family isn't signed up for this time, so there's nothing to cancel.";
   }
-}
-
-/** Turns the write errors into answers that say whether anything reached Wilma. */
-function writeError(err: unknown): CallToolResult | null {
-  if (err instanceof NotOfferedError) return textResult(`${err.message} ${NOTHING_SENT}`, true);
-  if (err instanceof WriteRefusedError) return textResult(`Wilma refused it: ${err.message} Nothing changed.`, true);
-  if (err instanceof WriteUnconfirmedError) {
-    return textResult(
-      `${err.message} It may have gone through: don't send it again. Ask the user to check the invitation in Wilma, or look again with wilma_invitation_slots.`,
-      true,
-    );
-  }
-  if (err instanceof SessionEndedError) {
-    return textResult(
-      `Wilma ended the session before the answer could be sent. ${NOTHING_SENT} Calling this again logs in again and sends it once, if the user still wants it.`,
-      true,
-    );
-  }
-  return null;
 }
 
 export const invitationSlotsSchema = z.object({
@@ -225,7 +196,11 @@ export async function answerInvitationWith(
     const updated = after.slots.find((s) => s.id === slot.id) ?? slot;
     return json({ student: who, action: args.action, done: true, notice, slot: slotSummary(updated), state: slotState(updated, now(), after) });
   } catch (err) {
-    const answer = writeError(err);
+    const answer = writeError(
+      err,
+      "the answer",
+      "Ask the user to check the invitation in Wilma, or look again with wilma_invitation_slots.",
+    );
     if (answer) return answer;
     throw err;
   }
