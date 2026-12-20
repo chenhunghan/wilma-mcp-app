@@ -6,8 +6,8 @@ file into TLA+ and checks every reachable state (`npm run check:models`, Node 26
 the checker fetches TLA-ts 0.0.23 itself, so parents' builds don't install it).
 
 Each model is a small hand-written abstraction of the code it names, not the
-code itself: when that code changes, change the model with it. The tests in
-`test/races.test.ts` replay the same steps against the real code.
+code itself: when that code changes, change the model with it. Each model's
+header names the tests that run the same steps against the real code.
 
 Every `const BROKEN_… = false` switch puts back one bug that a model found
 (December 2026). `scripts/check-models.mjs` checks that each model holds, and
@@ -15,6 +15,10 @@ that it fails with each switch turned on alone, so a model that checks
 nothing can't pass.
 
 Known and accepted (not modelled as rules):
+- A tool-login turn lasts 30 s: a Wilma login stalled past that lets one more
+  call try a password Wilma is about to refuse.
+- A sign-in step can renew a row that expired a moment before (it lasts one
+  step longer).
 - A teacher moving a slot within the second between the booking tool's check
   and the library's post books the moved time (the library doesn't recheck
   the start).
