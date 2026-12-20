@@ -27,7 +27,7 @@ school data. Parents deploy their own copy; the README is written for them,
 - Never log, print or put in a URL a PIN, Wilma password, verification code,
   setup key, session or a family's school data. Measurements record sizes only.
 - The 4-character PIN minimum is the owner's decision.
-- Tools that change Wilma (`wilma_answer_invitation`, `wilma_report_absence`)
-  go through `src/writes.ts`: `WRITE_ANNOTATIONS`, an hourly budget per kind,
+- Tools that change Wilma (`wilma_answer_invitation`, `wilma_report_absence`,
+  `wilma_send_reply`, `wilma_send_message`) go through `src/writes.ts`: `WRITE_ANNOTATIONS`, an hourly budget per kind,
   and `writeError`. A send tool reads Wilma's form again, checks what the
   user agreed to against it, and never retries a write.
