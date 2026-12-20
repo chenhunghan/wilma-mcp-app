@@ -1,12 +1,9 @@
 /**
- * Wilma on the Worker: the copied WilmAI tool layer (src/vendor/wilmai) running
- * on @wilm-ai/wilma-client/core, with
- *  - the Workers transport (Finland-only, see transport.ts) as the default,
- *  - the vault as the session store, so every app connected to this Worker
- *    (ChatGPT, Muse, Claude…) shares one Wilma session instead of each login
- *    ending the others',
- *  - two-step codes made from the saved authenticator key, or, without one, a
- *    one-time sign-in link for the person.
+ * Wilma access for tools and the sign-in page. The vault is the session store:
+ * Wilma keeps one session per account, so every connected app must continue
+ * the same one rather than log in and end the others'. Two-step codes come
+ * from the saved authenticator key; without one, a person has to give the
+ * code on a sign-in page.
  */
 import {
   AuthenticationError,
@@ -35,7 +32,7 @@ import {
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
 import type { SessionKeys } from "./vendor/wilmai/session-keys.js";
 
-/** A two-step code is needed and no authenticator key is saved: only the person can give one. */
+/** Thrown from the MFA callback when no authenticator key is saved; becomes a sign-in link. */
 export class CodeNeededError extends Error {
   constructor() {
     super("Wilma asks for a two-step verification code");
@@ -47,7 +44,7 @@ export class CodeNeededError extends Error {
  * Files that bulletins link to on other sites, fetched like a signed-out
  * browser: no Wilma cookies, redirects followed. `global_fetch_strictly_public`
  * keeps fetch() off private and internal addresses. A web page instead of a
- * file is "not a file" (null), as in the Node client.
+ * file is "not a file" (null).
  */
 async function fetchExternalFile(url: string): Promise<Response | null> {
   const parsed = new URL(url);
@@ -116,10 +113,7 @@ async function signInAnswer(env: Env, origin: string, reason: string): Promise<C
   );
 }
 
-/**
- * Run a tool with Wilma access (ToolHost.withAccess for the copied tools),
- * turning what can go wrong into answers the assistant can act on.
- */
+/** Runs a tool with Wilma access and turns failures into answers the assistant can act on. */
 export async function withAccess(
   env: Env,
   origin: string,

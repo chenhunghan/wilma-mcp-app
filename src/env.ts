@@ -2,7 +2,6 @@ import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { WilmaVault } from "./vault-do.js";
 
 export interface Env {
-  /** Asked when an app connects (Worker secret). */
   OWNER_PASSPHRASE?: string;
   /**
    * Optional: seals the Wilma login at rest (`openssl rand -hex 32`, Worker
@@ -17,11 +16,9 @@ export interface Env {
   VAULT: DurableObjectNamespace<WilmaVault>;
   /** The OAuth provider's clients and grants */
   OAUTH_KV: KVNamespace;
-  /** Set by OAuthProvider for the default handler */
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
-/** The vault: the Wilma login and session, sign-ins in progress, rate limits. */
 export function vaultOf(env: Env) {
   return env.VAULT.get(env.VAULT.idFromName("owner"));
 }

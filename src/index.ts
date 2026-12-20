@@ -32,7 +32,7 @@ const REGISTRATIONS = {
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
   const vault = vaultOf(env);
   const key = await clientKey(request);
-  // This address first: a refused request must not count toward everyone's daily total
+  // Per-address bucket before the global one, so a refused address doesn't use up everyone's daily total
   for (const [bucket, { limit, windowMs }] of [
     [`register:${key}`, REGISTRATIONS.perIp],
     ["register", REGISTRATIONS.all],
@@ -80,7 +80,6 @@ function providerFor(origin: string): OAuthProvider<Env> {
       defaultHandler: site,
       authorizeEndpoint: "/authorize",
       tokenEndpoint: "/token",
-      // Clients register themselves (RFC 7591) or identify by a metadata document URL (CIMD)
       clientRegistrationEndpoint: "/register",
       clientIdMetadataDocumentEnabled: true,
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },

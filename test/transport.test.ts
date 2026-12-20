@@ -4,7 +4,7 @@ import { OutsideFinlandError, outsideFinland, rayColo, workersTransport } from "
 afterEach(() => vi.unstubAllGlobals());
 
 function stubFetch(headers: Record<string, string>, status = 200) {
-  const fetchMock = vi.fn(async () => new Response("{}", { status, headers }));
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status, headers }));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }

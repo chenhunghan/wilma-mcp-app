@@ -1,8 +1,4 @@
-/**
- * The MCP server: WilmAI's Wilma tools (copied from wilma-cli, the same JSON
- * as `wilma mcp`), plus this server's own account, school search, login and
- * logout tools. Built per request (the Worker is stateless between requests).
- */
+/** The MCP server, built per request: Wilma data tools plus account, school search, login and logout. */
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { Sealer } from "./crypto.js";
@@ -13,7 +9,7 @@ import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from ".
 import { searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { errorAnswer, logout, withAccess } from "./wilma.js";
 
-/** What differs from the local server, said once to the assistant. */
+/** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
 - This WilmAI runs on the user's own Cloudflare Worker, not on their computer. Logging in happens on the Worker's own sign-in page: when a tool returns a sign-in link, relay it exactly. There is no local login page, proxy setting or environment variable to configure here.
 - Several apps may share this Worker (ChatGPT, Muse, Claude); they share one Wilma session.`;

@@ -48,7 +48,6 @@ export interface LoginInfo {
 /** A sign-in in progress on the authorize page or a one-time sign-in page. */
 export interface SignInTransaction {
   kind: "authorize" | "signin";
-  /** authorize: the parsed OAuth request to complete */
   authRequest?: AuthRequest;
   /**
    * authorize: who's asking, shown on every step. `verified`: the name is a
@@ -58,7 +57,6 @@ export interface SignInTransaction {
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
   stage: "passphrase" | "wilma" | "school" | "mfa";
-  /** The Wilma picked so far */
   school?: { url: string; name: string };
   /** stage "school": the Wilmas the search matched */
   choices?: { url: string; name: string }[];
@@ -189,9 +187,9 @@ export class Vault {
   }
 
   /**
-   * Saves a login Wilma just accepted, with the session it made (so the first
-   * tool call needs no second login, nor a second code). `twoStep`: the
-   * account asked for a code, whether or not a setup key was given.
+   * The session is stored with the login so the next tool call continues it
+   * instead of logging in again, which would end it and ask for another code.
+   * `twoStep`: the account requires a code, whether or not `totpSecret` is set.
    */
   async saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
     await this.storage.put(
@@ -215,7 +213,7 @@ export class Vault {
     return (await this.storage.get<number>("login-version")) ?? 0;
   }
 
-  // ── The Wilma session (WilmaClient.exportSession) ──
+  // ── The Wilma session (serialized cookie jar) ──
 
   async loadSession(): Promise<string | null> {
     const sealed = await this.storage.get<string>("session");

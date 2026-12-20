@@ -1,7 +1,8 @@
 /**
  * The vault as a Durable Object (SQLite storage): "owner" (the Wilma login and
  * everything the server keeps) and "keyring" (the generated encryption key).
- * One class, so wrangler.jsonc never changes.
+ * Both share one class: another class would need a new migration in every
+ * deployed copy's config.
  */
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
@@ -19,7 +20,7 @@ export class WilmaVault extends DurableObject<Env> {
     });
   }
 
-  /** "keyring" only: the generated encryption key, created on first use. */
+  /** Only called on the "keyring" instance. */
   async generatedKey(): Promise<string> {
     // Storage calls hold other events back (input gate): two first requests get one key
     let key = await this.ctx.storage.get<string>("generated-key");

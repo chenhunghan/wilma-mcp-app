@@ -1,16 +1,8 @@
 /**
- * The sign-in pages. `/authorize` connects an MCP client (ChatGPT, Muse,
- * Claude): the owner enters this server's passphrase, then logs in to Wilma
- * (skipped when a login is saved, e.g. connecting a second app).
- * `/signin?t=…` (a one-time link a tool hands out) is the Wilma step alone,
- * for when the saved login needs a person: a changed password, or a two-step
- * code with no authenticator key saved.
- *
- * Wilma requests leave from here, in the Worker's fetch handler, so they come
- * from Finland like the tools' (see transport.ts). Each sign-in lives in the
- * vault for 10 minutes, bound to the browser that started it by a cookie.
- * Nothing else is written before the passphrase (or the link) checks out, and
- * starting sign-ins is rate-limited per IP.
+ * The sign-in pages: `/authorize` (passphrase, then Wilma, skipped when a login
+ * is saved) and `/signin?t=…` (the Wilma step alone, from a one-time link).
+ * The Wilma login runs here in the fetch handler, never in the vault, because
+ * only the fetch handler is placed in Finland.
  */
 import {
   APIError,
@@ -36,7 +28,7 @@ const COOKIE = "__Host-wm-";
 const STARTS_PER_IP = 20;
 
 /** Where chat apps send people back to; anything else gets a warning. */
-// Muse's is added once a real connection shows which host it redirects to.
+// Muse's redirect host isn't known yet, so Muse users see the warning.
 const KNOWN_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"]);
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
@@ -222,7 +214,7 @@ async function attemptLogin(
     );
     if (result.status === "code_needed") {
       tx.stage = "mfa";
-      // Kept (sealed, 10 minutes) to log in again with the code
+      // The login with the code needs the password again; the transaction is sealed and expires
       tx.password = password;
       await vault.putSignIn(id, tx);
       return render(id, tx);
@@ -295,7 +287,6 @@ async function finish(env: Env, id: string, tx: SignInTransaction): Promise<Resp
   const clear = `${COOKIE}${id}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`;
   if (tx.kind === "authorize") {
     const request = tx.authRequest!;
-    // One person, one Wilma login; each app gets its own grant
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request,
       userId: "owner",
@@ -373,7 +364,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
     title,
     body: `<h1>${title}</h1>${who}${err}<form method="post" action="${action}">${hidden}${fields}</form>`,
     status: error ? 400 : 200,
-    // The last step redirects to the client: its origin must be an allowed form target
+    // CSP form-action also covers the redirect after the final POST, so the client's origin must be allowed
     formAction: tx.kind === "authorize" ? redirectOrigin(tx) : undefined,
   });
 }
