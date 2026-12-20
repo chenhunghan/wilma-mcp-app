@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.1...wilma-mcp-app-v0.2.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **muse:** name Muse's own connector fields so registration_url can't get the token address ([1a49fec](https://github.com/chenhunghan/wilma-mcp-app/commit/1a49feca68ef6061b3a62fa60b1143e1a4dfd47d))
+
 ## [0.2.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.0...wilma-mcp-app-v0.2.1) (2026-12-20)
 
 
