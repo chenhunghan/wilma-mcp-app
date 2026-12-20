@@ -49,6 +49,7 @@ export async function landing(request: Request, env: Env, version: string): Prom
 <li><strong>Try it</strong>
 <p>Ask: <em>"What do the kids have at school tomorrow?"</em></p></li>
 </ol>
+<p><a href="/settings">Settings</a> <span class="muted">· connected apps, log out of Wilma, forget the login (asks for your PIN)</span></p>
 <p class="muted">Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask your assistant to log out of Wilma to use it in the browser.</p>
 <p class="muted">${DISCLAIMER} · wilma-mcp-app ${escapeHtml(version)}</p>`,
     script: await copyScript(),

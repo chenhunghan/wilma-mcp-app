@@ -25,15 +25,16 @@ export function createServer(version: string, env: Env, origin: string): McpServ
     {
       title: "Wilma account status",
       description:
-        "Whether a Wilma login is connected to this server: its Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists.",
+        "Whether a Wilma login is connected to this server: its Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists. Also the address of this server's Settings page, where the user sees and disconnects connected apps and logs out of or forgets the Wilma login.",
       inputSchema: z.object({}),
       annotations: { title: "Wilma account status", ...READ_ONLY },
     },
     async () => {
+      const settingsPage = `${origin}/settings`;
       const info = await vaultOf(env).loginInfo();
-      if (!info) return json({ connected: false, hint: "Call wilma_login for a sign-in link." });
+      if (!info) return json({ connected: false, settingsPage, hint: "Call wilma_login for a sign-in link." });
       return withAccess(env, origin, async (a) =>
-        json({ connected: true, twoStep: info.twoStep, wilmas: await a.logins() }),
+        json({ connected: true, twoStep: info.twoStep, wilmas: await a.logins(), settingsPage }),
       );
     },
   );

@@ -3,7 +3,7 @@
  * `/mcp` (Streamable HTTP) sits behind OAuth (workers-oauth-provider: dynamic
  * client registration, client metadata documents, PKCE); `/authorize` asks for
  * the owner's PIN and the Wilma login. `/` is the setup page,
- * `/signin` a one-time Wilma sign-in page. Never logs requests, tool
+ * `/signin` a one-time Wilma sign-in page, `/settings` the owner's page. Never logs requests, tool
  * arguments or results.
  */
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
@@ -12,6 +12,7 @@ import pkg from "../package.json" with { type: "json" };
 import { clientKey, handleAuthorize, handleSignInLink } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
 import { landing } from "./landing.js";
+import { handleSettings } from "./settings.js";
 import museGuide from "../docs/muse.md";
 import { createServer } from "./server.js";
 
@@ -62,6 +63,7 @@ const site: ExportedHandler<Env> = {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/signin") return handleSignInLink(request, env);
+    if (pathname === "/settings") return handleSettings(request, env, pkg.version);
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
     if (pathname === "/muse.md" && request.method === "GET") {
       const host = new URL(request.url).host;

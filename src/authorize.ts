@@ -444,7 +444,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   });
 }
 
-function pinError(check: Exclude<PinResult, { ok: true }>): string {
+export function pinError(check: Exclude<PinResult, { ok: true }>): string {
   const minutes = "retryAfterMs" in check ? Math.ceil(check.retryAfterMs / 60_000) : 0;
   switch (check.reason) {
     case "unset":
