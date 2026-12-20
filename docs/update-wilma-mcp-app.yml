@@ -33,7 +33,7 @@ jobs:
       UPSTREAM: chenhunghan/wilma-mcp-app
     steps:
       - name: Check out your copy
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Find the latest release
         id: version
