@@ -1,8 +1,8 @@
 /**
- * Requests that arrive together. Each test is a counterexample that a TLA-ts
- * model of this code found (December 2026), replayed against the real code:
- * the vault's storage here yields between every read and write, as a Durable
- * Object's does at each WebCrypto or network await.
+ * Requests that arrive together, against the real code. The storage here
+ * yields between every read and write, as a Durable Object's does at each
+ * WebCrypto or network await, so interleavings that serial() must prevent
+ * actually happen.
  */
 import { AuthenticationError } from "@wilm-ai/wilma-client/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
