@@ -12,6 +12,7 @@ import type { Env } from "../src/env.js";
 import { createSignInLink } from "../src/signin-link.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
 import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";
+import { sendOnce, writeError } from "../src/writes.js";
 
 vi.mock("../src/wilma.js", async (original) => ({
   ...(await original<typeof import("../src/wilma.js")>()),
@@ -183,6 +184,29 @@ describe("the saved login and its version", () => {
       throw new AuthenticationError("Invalid username or password");
     });
     expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+  });
+});
+
+describe("a login refused while a send is confirmed", () => {
+  it("records the refusal and still says the send may have gone through", async () => {
+    const { env, vault } = setup();
+    await vault.saveLogin(LOGIN, "{}", false);
+    const result = await withAccess(env, ORIGIN, async () => {
+      try {
+        await sendOnce(async () => {
+          throw new AuthenticationError("Invalid username or password");
+        });
+        throw new Error("unreachable");
+      } catch (err) {
+        const answer = writeError(err, "the report", "Check Wilma.");
+        if (answer) return answer;
+        throw err;
+      }
+    });
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(true);
+    const text = (result.content as { text: string }[])[0].text;
+    expect(text).toMatch(/may have gone through: don't send it again. Check Wilma\..*refused the saved login/);
+    expect(text).not.toMatch(/try again/i);
   });
 });
 
