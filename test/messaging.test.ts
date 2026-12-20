@@ -184,7 +184,10 @@ describe("sending a new message", () => {
     [new NotOfferedError("Wilma's message form has no subject field."), /Nothing was sent/],
     [new WriteRefusedError("Wilma didn't send the message: Virhe"), /refused it.*Nothing changed/],
     [new WriteUnconfirmedError("Wilma didn't show the message as sent."), /don't send it again.*sent messages/],
-    [new SessionEndedError(), /ended the session.*Nothing was sent/],
+    [new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again."), /ended the session.*Nothing was sent/],
+    // After the post: the read that confirms it failed.
+    [new SessionEndedError(), /may have gone through: don't send it again.*outbox/],
+    [new TypeError("fetch failed"), /may have gone through: don't send it again/],
   ])("says whether anything reached Wilma: %s", async (err, expected) => {
     const { access, writes } = setup();
     writes.sendMessage.mockRejectedValueOnce(err);
@@ -245,8 +248,10 @@ describe("sending a reply", () => {
 
   it.each([
     [new WriteRefusedError("Wilma didn't send the answer: Virhe"), /refused it.*Nothing changed/],
-    [new WriteUnconfirmedError("Wilma didn't show the answer as sent."), /don't send it again.*thread/],
-    [new SessionEndedError(), /ended the session.*Nothing was sent/],
+    [new WriteUnconfirmedError("Wilma didn't show the answer as sent."), /don't send it again.*thread and sent messages.*outbox/],
+    [new SessionEndedError("Wilma ended the session; nothing was sent. Prepare it again."), /ended the session.*Nothing was sent/],
+    [new SessionEndedError(), /may have gone through: don't send it again.*outbox/],
+    [new TypeError("fetch failed"), /may have gone through: don't send it again/],
   ])("says whether anything reached Wilma: %s", async (err, expected) => {
     const { access, writes } = setup();
     writes.sendReply.mockRejectedValueOnce(err);

@@ -19,7 +19,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { WilmaAccess } from "./vendor/wilmai/agent-data.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
-import { NOTHING_SENT, writeError } from "./writes.js";
+import { NOTHING_SENT, sendOnce, writeError } from "./writes.js";
 
 export interface MessageWrites {
   prepareReply: typeof prepareReply;
@@ -96,7 +96,7 @@ interface Entry {
 /** Everyone Wilma offers this child's guardian to write to, once each, the child's own people first. */
 async function recipientsOf(client: WilmaClient): Promise<Entry[]> {
   const [all, details] = await Promise.all([client.messages.recipients(), client.student.get()]);
-  // The child's own teachers: the list behind its "all own teachers" group (as agent-data.ts's ownTeachers)
+  // The child's own teachers: the list behind its "all own teachers" group
   const ownGroup = all.find((r) => r.kind === "group" && /[?&]r_ownteachers=/.test(r.composePath))?.group;
   const isOwn = (r: MessageRecipient) => (r.kind === "teacher" ? !!ownGroup && r.group === ownGroup : r.kind !== "staff");
   const rank = (r: MessageRecipient) => ({ group: 0, teacher: 1, guardian: 2, student: 3 })[r.kind as string] ?? 4;
@@ -200,11 +200,13 @@ export async function sendMessageWith(
     if (args.collated_replies !== undefined && box === null) {
       return textResult(`Wilma's form doesn't ask whether recipients see each other's replies. ${NOTHING_SENT} Send without collated_replies.`, true);
     }
-    await writes.sendMessage(client, form, {
-      subject,
-      text: args.text,
-      ...(args.collated_replies !== undefined ? { collatedReplies: args.collated_replies } : {}),
-    });
+    await sendOnce(() =>
+      writes.sendMessage(client, form, {
+        subject,
+        text: args.text,
+        ...(args.collated_replies !== undefined ? { collatedReplies: args.collated_replies } : {}),
+      }),
+    );
     return json({ student: who, done: true, recipients: form.recipients, subject });
   } catch (err) {
     const answer = writeError(
@@ -256,7 +258,7 @@ export async function sendReplyWith(
         true,
       );
     }
-    await writes.sendReply(client, form, args.text);
+    await sendOnce(() => writes.sendReply(client, form, args.text));
     return json({
       student: who,
       done: true,
@@ -268,7 +270,7 @@ export async function sendReplyWith(
     const answer = writeError(
       err,
       "the answer",
-      "Ask the user to check the thread in Wilma, or read it again with wilma_read_message, before answering again.",
+      "Ask the user to check the thread and sent messages in Wilma, or look with wilma_read_message and wilma_list_messages folder outbox, before answering again.",
     );
     if (answer) return answer;
     throw err;
