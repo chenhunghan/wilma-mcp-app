@@ -30,6 +30,7 @@ const RECIPIENTS = [
   r("Korhonen Sari (KOR)", "Opettajat", "teacher", "r_teacher=456", "Kalevan koulu"),
   r("Nieminen Liisa (NIE)", "Opettajat", "teacher", "r_teacher=900", "Kalevan koulu"),
   r("Rehtori Mäkinen", "Henkilökunta", "staff", "r_personnel=5", "Kalevan koulu"),
+  r("4A:n opettajat", "Opettajat", "group", "r_groupteachers=999", "Kalevan koulu"),
 ];
 
 const DETAILS = {
@@ -102,6 +103,14 @@ describe("message recipients", () => {
     expect(data.recipients[0]).toMatchObject({ name: "Korhonen Sari", role: "Luokanvalvoja", kind: "teacher" });
     expect(keys).not.toContain("r_teacher=900");
     expect(keys).not.toContain("r_personnel=5");
+    // Another class's group on the school's tab: searchable, not the child's own
+    expect(keys).not.toContain("r_groupteachers=999");
+  });
+
+  it("finds the school's other groups by search", async () => {
+    const { access } = setup();
+    const data = JSON.parse(text(await messageRecipientsWith(access, { student: "Aino", search: "4A" })));
+    expect(data.recipients.map((x: { to: string }) => x.to)).toEqual(["r_groupteachers=999"]);
   });
 
   it("searches everyone Wilma offers by name", async () => {
