@@ -4,3 +4,5 @@ dist/
 .dev.vars
 .cloudflare/
 *.log
+test-results/
+playwright-report/
