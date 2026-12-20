@@ -9,9 +9,6 @@
 // release's file is used with your name and resource IDs carried over, so a
 // release change is never dropped. Exits 1, printing nothing, when your file
 // can't be read or the carried values don't land.
-//
-// It ships in each release and the update workflow runs the new release's
-// copy: the workflow in people's copies never updates, this script does.
 
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
