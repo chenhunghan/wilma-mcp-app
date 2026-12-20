@@ -6,7 +6,7 @@
 ### Features
 
 * list invitation time slots and book, cancel or decline them ([e2abf87](https://github.com/chenhunghan/wilma-mcp-app/commit/e2abf87c4087347aabe0cfe11a2264514e9c8b2a))
-* shorter tool descriptions and answers (aikarjal/wilmai[#33](https://github.com/chenhunghan/wilma-mcp-app/issues/33), [#34](https://github.com/chenhunghan/wilma-mcp-app/issues/34)) ([d3a2de6](https://github.com/chenhunghan/wilma-mcp-app/commit/d3a2de6fefdfba58164552a763ced28bc0a10ad7))
+* shorter tool descriptions and answers ([aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33), [#34](https://github.com/aikarjal/wilmai/pull/34)) ([d3a2de6](https://github.com/chenhunghan/wilma-mcp-app/commit/d3a2de6fefdfba58164552a763ced28bc0a10ad7))
 
 
 ### Bug Fixes
