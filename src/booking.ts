@@ -35,14 +35,14 @@ export const answerInvitationSchema = z.object({
   message_id: z.number().int().positive().describe("The invitation's message id."),
   action: z
     .enum(ACTIONS)
-    .describe("apply: sign up for slot_id. cancel: cancel the sign-up for slot_id. decline: the family won't attend. undo-decline: take that back."),
-  slot_id: z.string().min(1).optional().describe("With apply and cancel: the slot's id from wilma_invitation_slots."),
+    .describe("apply: sign up for slot_id. cancel: cancel that sign-up. decline: won't attend. undo-decline: take that back."),
+  slot_id: z.string().min(1).optional().describe("apply and cancel: the slot's id."),
   start: z
     .string()
     .regex(TIME)
     .optional()
-    .describe('With apply and cancel: the slot\'s start as Finnish time, "YYYY-MM-DD HH:MM". It must match Wilma\'s.'),
-  persons: z.number().int().min(1).max(10).optional().describe("With apply, when the invitation asks how many come. Default 1."),
+    .describe('apply and cancel: the slot\'s start, Finnish time "YYYY-MM-DD HH:MM"; must match Wilma\'s.'),
+  persons: z.number().int().min(1).max(10).optional().describe("apply: how many come, if asked. Default 1."),
 });
 export type AnswerInvitationArgs = z.infer<typeof answerInvitationSchema>;
 

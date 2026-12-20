@@ -44,7 +44,7 @@ export function createServer(version: string, env: Env, origin: string): McpServ
     {
       title: "Answer an event invitation",
       description:
-        "Changes Wilma: sign one child up for an invitation's time slot, cancel that sign-up, say the family won't attend, or take that back. First show the user the slots from wilma_invitation_slots; call this only for the child and time the user chose, never a time picked for them. Sent once and never retried: if the answer says it's unconfirmed, ask the user to check Wilma instead of sending again.",
+        "Changes Wilma: answers an event invitation for one child. Show the user the slots from wilma_invitation_slots first, and use only the child and time they chose. Sent once, never retried: if the answer says unconfirmed, ask the user to check Wilma instead of sending again.",
       inputSchema: answerInvitationSchema,
       annotations: {
         title: "Answer an event invitation",
