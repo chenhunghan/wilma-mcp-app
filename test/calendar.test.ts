@@ -108,6 +108,13 @@ describe("exams", () => {
     expect(examEvents([coded], lessons, range)[0]).toMatchObject({ time: "10:15" });
   });
 
+  it("prefers the lesson with the exam's own code over another course of the same subject", () => {
+    const lesson = (start: string, subjectCode: string) =>
+      ({ date: "2027-01-14", dayOfWeek: 3, start, end: start.replace(/:\d\d$/, ":45"), subject: "Matematiikka", subjectCode, teacher: "", teacherCode: "", groupId: 1 });
+    const lessons = [lesson("08:15", "MA2_91"), lesson("11:00", "MA3_91")];
+    expect(examEvents([exam("2027-01-14", { subjectCode: "MA3_91" })], lessons, range)[0]).toMatchObject({ time: "11:00" });
+  });
+
   it("leaves out exams outside the range", () => {
     expect(examEvents([exam("2027-03-01")], [], range)).toEqual([]);
   });
@@ -225,6 +232,23 @@ describe("the calendar tool", () => {
       // A sign-up without a time the list gives can't be placed: named rather than left out.
       { messageId: 6, subject: "Kutsu 6" },
     ]);
+  });
+
+  it("names an opened invitation Wilma gave no slots for, instead of leaving it out", async () => {
+    const { access, client } = setup([listingOf(2, null, false)]);
+    client.messages.get.mockResolvedValueOnce({} as never);
+    const data = JSON.parse(text(await calendarWith(access, {}, now)));
+    expect(data.students[0].unopenedInvitations).toEqual([{ messageId: 2, subject: "Kutsu 2" }]);
+  });
+
+  it("knows a Monday without lessons at the end of the range, from the rest of its week", async () => {
+    const { access, client } = setup([]);
+    const timetable = [...week("2027-01-04"), ...week("2027-01-11"), ...week("2027-01-18", { "2027-01-18": null })];
+    // As the client does: only lessons within the dates asked for.
+    client.schedule.list.mockImplementationOnce((async ({ from, to }: { from: string; to: string }) =>
+      timetable.filter((l) => l.date >= from && l.date <= to)) as never);
+    const data = JSON.parse(text(await calendarWith(access, { from: "2027-01-11", to: "2027-01-18" }, now)));
+    expect(data.students[0].events).toEqual([{ date: "2027-01-18", kind: "no-lessons" }]);
   });
 
   it("doesn't open old invitations, but still names them", async () => {
