@@ -1,6 +1,6 @@
-# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
-OWNER_PIN=4821
-# Optional: 64 hex characters (openssl rand -hex 32). Without it a key is generated once.
+# The Deploy to Cloudflare form asks for each secret here. Choose a PIN only
+# you know, at least 4 characters. You enter it when you connect an assistant.
+OWNER_PIN=
+# Optional: the key that seals the Wilma login at rest (openssl rand -hex 32).
+# Without it, wilma-mcp-app generates one once and keeps it.
 # TOKEN_ENCRYPTION_KEY=
-# Local dev runs from your own machine, not Cloudflare's Helsinki data center:
-WILMA_ALLOWED_COLOS=
