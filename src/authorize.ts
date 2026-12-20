@@ -123,7 +123,19 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const id = String(form.get("tx") ?? "");
   const tx = /^[\w-]{10,40}$/.test(id) ? await vaultOf(env).getSignIn(id) : null;
   const secret = cookie(request, `${COOKIE}${id}`);
-  if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) return errorPage(SIGN_IN_EXPIRED, 400);
+  const refused = !tx
+    ? "no-sign-in"
+    : !secret
+      ? "no-cookie"
+      : (await sha256Hex(secret)) !== tx.browser
+        ? "other-cookie"
+        : null;
+  if (refused || !tx || !secret) {
+    // Which check failed and how many sign-in cookies came, never their values: visible in `wrangler tail`
+    const sent = (request.headers.get("Cookie") ?? "").split(";").filter((c) => c.trim().startsWith(COOKIE)).length;
+    console.log(`sign-in refused: ${refused}; sign-in cookies sent: ${sent}`);
+    return errorPage(`${SIGN_IN_EXPIRED} (Reason: ${refused ?? "no-sign-in"}.)`, 400);
+  }
   const res = await signInStep(request, env, form, id, tx);
   // The last step clears the cookie; every other one renews it
   if (!res.headers.has("Set-Cookie")) res.headers.append("Set-Cookie", bindCookie(id, secret));
