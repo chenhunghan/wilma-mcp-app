@@ -109,6 +109,12 @@ describe("message recipients", () => {
     const data = JSON.parse(text(await messageRecipientsWith(access, { student: "Aino", search: "mäkinen" })));
     expect(data.recipients).toEqual([{ to: "r_personnel=5", name: "Rehtori Mäkinen", kind: "staff", group: "Henkilökunta" }]);
   });
+
+  it("finds a recipient by any name Wilma lists it under", async () => {
+    const { access } = setup();
+    const data = JSON.parse(text(await messageRecipientsWith(access, { student: "Aino", search: "Korhonen Sari (KOR)" })));
+    expect(data.recipients.map((r: { to: string }) => r.to)).toEqual(["r_teacher=456"]);
+  });
 });
 
 describe("new message form", () => {
