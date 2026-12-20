@@ -31,7 +31,7 @@ Needs a Cloudflare account (the free plan works for the spike) and Node 20+.
 
 ```sh
 npm install
-npx wrangler secret put OWNER_PASSPHRASE   # a password only you know, at least 12 characters
+npx wrangler secret put OWNER_PASSPHRASE   # a password only you know, at least 4 characters
 npm run deploy                             # or: cf deploy
 ```
 

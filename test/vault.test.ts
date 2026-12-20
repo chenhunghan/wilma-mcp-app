@@ -92,8 +92,8 @@ describe("Vault", () => {
 
   it("refuses every passphrase when none is set or it's too short", async () => {
     expect(await new Vault(memoryStorage(), { encryptionKey: KEY }).checkPassphrase("", "ip")).toMatchObject({ reason: "unset" });
-    const short = new Vault(memoryStorage(), { passphrase: "short", encryptionKey: KEY });
-    expect(await short.checkPassphrase("short", "ip")).toMatchObject({ ok: false, reason: "unset" });
+    const short = new Vault(memoryStorage(), { passphrase: "abc", encryptionKey: KEY });
+    expect(await short.checkPassphrase("abc", "ip")).toMatchObject({ ok: false, reason: "unset" });
   });
 
   it("caps Wilma logins per sign-in even when requests arrive together", async () => {

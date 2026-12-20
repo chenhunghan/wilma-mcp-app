@@ -79,7 +79,7 @@ export const LIMITS = {
   maxFailuresPerDay: 50,
   dayMs: 86_400_000,
   /** A shorter OWNER_PASSPHRASE is refused, like a missing one */
-  minPassphraseLength: 12,
+  minPassphraseLength: 4,
   /** Sign-ins in progress and one-time links */
   signInMs: 15 * 60_000,
   /** Wilma logins (password or code) per sign-in, and per one-time link */
