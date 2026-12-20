@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.2.0...wilma-mcp-app-v0.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **updater:** a release's wrangler.jsonc changes reach copies even when they clash with Cloudflare's edits ([0fe7da1](https://github.com/chenhunghan/wilma-mcp-app/commit/0fe7da1711a62d158f128bbd511281322c7ae570))
+
 ## [0.2.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.1.0...wilma-mcp-app-v0.2.0) (2026-12-20)
 
 

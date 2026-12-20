@@ -1,6 +1,6 @@
 {
   "name": "wilma-mcp-app",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Self-hosted WilmAI on Cloudflare Workers: Wilma (Finnish school system) as a remote MCP server for ChatGPT, Muse and Claude.",
   "license": "MIT",
