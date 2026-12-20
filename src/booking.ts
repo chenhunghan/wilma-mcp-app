@@ -190,10 +190,9 @@ export async function answerInvitationWith(
     const why = blocked(args.action, state, slot);
     if (why) return textResult(`${why} ${NOTHING_SENT}`, true);
 
+    const action = args.action;
     const { notice, invitation: after } = await sendOnce(() =>
-      writes.answer(client, args.message_id, slot.id, args.action, {
-        persons: args.action === "apply" ? args.persons : undefined,
-      }),
+      writes.answer(client, args.message_id, slot.id, action, { persons: action === "apply" ? args.persons : undefined }),
     );
     const updated = after.slots.find((s) => s.id === slot.id) ?? slot;
     return json({ student: who, action: args.action, done: true, notice, slot: slotSummary(updated), state: slotState(updated, now(), after) });

@@ -136,7 +136,7 @@ describe("reporting an absence", () => {
 
   it("lets errors before sending through to the tool's error answer", async () => {
     const { access, writes } = setup();
-    writes.prepare.mockRejectedValueOnce(new TypeError("fetch failed"));
+    vi.mocked(writes.prepare).mockRejectedValueOnce(new TypeError("fetch failed"));
     await expect(reportAbsenceWith(access, report, writes)).rejects.toThrow("fetch failed");
     expect(writes.send).not.toHaveBeenCalled();
   });
