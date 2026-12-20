@@ -83,6 +83,12 @@ export interface PageOptions {
   /** Inline script, allowed by its hash */
   script?: { source: string; sha256: string };
   headers?: HeadersInit;
+  /**
+   * Default no-referrer, which keeps one-time tokens in URLs out of Referer.
+   * It also makes browsers send `Origin: null` on form posts, so a page that
+   * checks Origin needs "same-origin".
+   */
+  referrerPolicy?: "no-referrer" | "same-origin";
 }
 
 export function page(o: PageOptions): Response {
@@ -101,7 +107,7 @@ export function page(o: PageOptions): Response {
   headers.set("X-Frame-Options", "DENY");
   headers.set("X-Content-Type-Options", "nosniff");
   // Keep one-time sign-in tokens out of Referer headers
-  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Referrer-Policy", o.referrerPolicy ?? "no-referrer");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">${

@@ -74,6 +74,7 @@ async function isOpen(request: Request, sealer: Sealer): Promise<boolean> {
 
 function pinPage(env: Env, error?: string): Response {
   return page({
+    referrerPolicy: "same-origin",
     title: "Settings",
     status: error ? 400 : 200,
     body: `<h1>Settings</h1>${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
@@ -111,6 +112,7 @@ ${button("forget", "Forget the login", `<label class="muted" style="font-weight:
     : `<p class="muted">No apps are connected.</p>`;
 
   return page({
+    referrerPolicy: "same-origin",
     title: "Settings",
     body: `<h1>Settings</h1>${notice ? `<p class="ok" role="status">${escapeHtml(notice)}</p>` : ""}${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
 <h2>Wilma login</h2>${login}
@@ -162,7 +164,12 @@ function day(t: number): string {
 }
 
 function message(text: string, status: number): Response {
-  return page({ title: "Settings", status, body: `<h1>Settings</h1><p>${escapeHtml(text)}</p><p><a href="/settings">Open Settings</a></p>` });
+  return page({
+    referrerPolicy: "same-origin",
+    title: "Settings",
+    status,
+    body: `<h1>Settings</h1><p>${escapeHtml(text)}</p><p><a href="/settings">Open Settings</a></p>`,
+  });
 }
 
 function cookie(request: Request, name: string): string | null {

@@ -53,7 +53,10 @@ async function openSettings(env: Env) {
 describe("Settings page", () => {
   it("asks for the PIN first and shows nothing else", async () => {
     const { env } = setup();
-    const html = await (await handleSettings(new Request(`${ORIGIN}/settings`), env, "test")).text();
+    const res = await handleSettings(new Request(`${ORIGIN}/settings`), env, "test");
+    // With no-referrer, browsers post `Origin: null` and the Origin check would refuse the owner
+    expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
+    const html = await res.text();
     expect(html).toContain('name="pin"');
     expect(html).not.toContain("Connected apps");
   });
