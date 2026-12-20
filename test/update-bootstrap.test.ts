@@ -25,8 +25,8 @@ describe("update workflow template", () => {
     expect(template).toBe(readFileSync(".github/workflows/update-wilma-mcp-app.yml", "utf8"));
   });
 
-  it("keeps the --ours wrangler merge", () => {
-    expect(template).toContain("git merge-file --ours -p");
+  it("merges wrangler.jsonc with the new release's script, which updates with each release", () => {
+    expect(template).toContain('node "$work/new/scripts/merge-wrangler.mjs" wrangler.jsonc "$base"');
   });
 
   it("runs only in people's copies, never upstream", () => {
@@ -78,7 +78,7 @@ describe("prefilledUrl", () => {
     expect(parsed.searchParams.get("filename")).toBe(".github/workflows/update-wilma-mcp-app.yml");
     const value = parsed.searchParams.get("value") ?? "";
     expect(value).toContain("name: Update wilma-mcp-app");
-    expect(value).toContain("git merge-file --ours -p");
+    expect(value).toContain("scripts/merge-wrangler.mjs");
     expect(value).toContain('cron: "23 5 * * 1"');
   });
 
