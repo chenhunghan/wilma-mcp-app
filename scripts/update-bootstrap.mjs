@@ -16,7 +16,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { OWNER_REPO, TEMPLATE_PATH, WORKFLOW_PATH, prefilledUrl } from "./update-link.mjs";
+import { OWNER_REPO, TEMPLATE_PATH, WORKFLOW_PATH, isBranchName, prefilledUrl } from "./update-link.mjs";
 
 export { compactWorkflow, prefilledUrl, TEMPLATE_PATH, WORKFLOW_PATH } from "./update-link.mjs";
 
@@ -114,7 +114,7 @@ export function updatesOffVar({ root, env = process.env }) {
   const { repo, branch } = detectRepo(env, root);
   if (repo === UPSTREAM) return "";
   if (!repo) return "unknown";
-  return /^[\w./-]+$/.test(branch ?? "") ? `${repo}#${branch}` : repo;
+  return isBranchName(branch) ? `${repo}#${branch}` : repo;
 }
 
 /** Print the notice if needed. Never throws. */

@@ -54,6 +54,12 @@ describe("/updates/<token>", () => {
     expect(to.searchParams.get("value")).toContain("name: Update wilma-mcp-app");
   });
 
+  it("keeps a branch name that has a # in it", async () => {
+    const e = env("someone/my-copy#fix#1");
+    const res = await get(new URL((await updatesLink(e, origin))!).pathname, e);
+    expect(new URL(res.headers.get("Location")!).pathname).toBe("/someone/my-copy/new/fix%231");
+  });
+
   it("shows the steps by hand when the build couldn't tell the repository", async () => {
     const e = env("unknown");
     const res = await get(new URL((await updatesLink(e, origin))!).pathname, e);
