@@ -30,6 +30,7 @@ import {
   type AccessAccount,
 } from "./vendor/wilmai/agent-data.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
+import { MaybeSentError } from "./writes.js";
 import type { SessionKeys } from "./vendor/wilmai/session-keys.js";
 
 /** Thrown from the MFA callback when no authenticator key is saved; becomes a sign-in link. */
@@ -148,7 +149,13 @@ export async function withAccess(
     return await run(new WilmaAccess(toolAccount(env, login, version)));
   } catch (err) {
     // Logging in again with a refused password could get the account locked
-    if (err instanceof AuthenticationError) await vault.markLoginRejected(version);
+    const cause = err instanceof MaybeSentError ? err.cause : err;
+    if (cause instanceof AuthenticationError) await vault.markLoginRejected(version);
+    if (err instanceof MaybeSentError && err.answer) {
+      const [{ text }] = err.answer.content as { type: "text"; text: string }[];
+      // Not the sign-in answer: its "then try again" would invite a second send.
+      return textResult(`${text} Wilma also refused the saved login, so this server stopped using it; the next call gives a sign-in link.`, true);
+    }
     return errorAnswer(env, origin, err);
   }
 }

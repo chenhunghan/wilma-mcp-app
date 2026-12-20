@@ -5,7 +5,7 @@
  * @wilm-ai/wilma-client/write's: prepare reads Wilma's form, send posts it
  * once and never retries.
  */
-import { SessionEndedError } from "@wilm-ai/wilma-client/core";
+import { AuthenticationError, SessionEndedError } from "@wilm-ai/wilma-client/core";
 import { NotOfferedError, WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
@@ -45,6 +45,8 @@ export async function overWriteLimit(
  * reached Wilma.
  */
 export class MaybeSentError extends Error {
+  /** The answer for the assistant, when the error goes on to withAccess (a refused login it must record). */
+  answer?: CallToolResult;
   constructor(cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = "MaybeSentError";
@@ -79,7 +81,11 @@ export function writeError(err: unknown, what: string, check: string): CallToolR
     return textResult(`${err.message} It may have gone through: don't send it again. ${check}`, true);
   }
   if (err instanceof MaybeSentError) {
-    return textResult(`Something failed while sending ${what} (${err.message}). It may have gone through: don't send it again. ${check}`, true);
+    const answer = textResult(`Something failed while sending ${what} (${err.message}). It may have gone through: don't send it again. ${check}`, true);
+    if (!(err.cause instanceof AuthenticationError)) return answer;
+    // Wilma refused the login while confirming: withAccess records that (so the password isn't tried again) and answers this.
+    err.answer = answer;
+    return null;
   }
   if (err instanceof SessionEndedError) {
     return textResult(
