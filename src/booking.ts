@@ -23,7 +23,6 @@ import { z } from "zod";
 import type { WilmaAccess } from "./vendor/wilmai/agent-data.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
 
-/** Answers per hour for the whole server: a family answers a few invitations a term. */
 export const ANSWERS_PER_HOUR = 20;
 
 export const ACTIONS = ["apply", "cancel", "decline", "undo-decline"] as const;
@@ -47,7 +46,6 @@ export const answerInvitationSchema = z.object({
 });
 export type AnswerInvitationArgs = z.infer<typeof answerInvitationSchema>;
 
-/** The writes, replaceable in tests. */
 export interface InvitationWrites {
   answer: typeof answerInvitation;
   decline: typeof declineInvitation;
