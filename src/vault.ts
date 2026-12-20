@@ -116,6 +116,14 @@ export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "serve
 
 export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" };
 
+/**
+ * The PIN keyed with the encryption key: storage or a cookie holding it
+ * doesn't give the PIN away to a 10,000-guess search.
+ */
+export async function pinFingerprint(sealer: Sealer, pin: string): Promise<string> {
+  return (await sealer.sign(`owner-pin:${pin}`)).split(".")[1];
+}
+
 export class Vault {
   private sealer: Sealer;
   /**
@@ -146,8 +154,8 @@ export class Vault {
   }
 
   /**
-   * Constant-time check. 5 failures lock that client (a hash of the IP) out for
-   * 15 minutes, so one network can't lock the owner out; 50 failures from
+   * Constant-time check. 5 failures, each within 15 minutes of the one before,
+   * lock that client (a hash of the IP) out for 15 minutes, so one network can't lock the owner out; 50 failures from
    * everyone together refuse every PIN for 24 hours. Only the Cloudflare
    * account can change OWNER_PIN, so a new PIN clears the counters: the
    * owner's way out of a lockout someone else caused.
@@ -191,12 +199,9 @@ export class Vault {
     return { ok: false, reason: "wrong" };
   }
 
-  /**
-   * Keyed with the encryption key, so storage alone doesn't give the PIN away
-   * to a 10,000-guess search. A new PIN also closes open Settings pages.
-   */
+  /** A new PIN also moves the Settings epoch on (Settings cookies carry the PIN's fingerprint too). */
   private async resetIfPinChanged(pin: string): Promise<void> {
-    const fingerprint = (await this.sealer.sign(`owner-pin:${pin}`)).split(".")[1];
+    const fingerprint = await pinFingerprint(this.sealer, pin);
     const saved = await this.storage.get<string>("pin-fingerprint");
     if (saved === fingerprint) return;
     if (saved !== undefined) {
@@ -373,13 +378,28 @@ export class Vault {
    */
   saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
     // One at a time with loginWithVersion, so a reader sees all of it or none
+    return this.serial(() => this.saveLoginNow(login, session, twoStep));
+  }
+
+  /**
+   * A sign-in's login: finishes the sign-in (deletes it) and saves, in one
+   * turn. False, saving nothing, when the sign-in is gone: another request
+   * finished it, or Forget deleted it while Wilma answered.
+   */
+  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<boolean> {
     return this.serial(async () => {
-      const sealed = await this.sealer.seal("login", { ...login, savedAt: this.now() } satisfies WilmaLogin);
-      await this.storage.put("login", sealed);
-      await this.storage.put("two-step", twoStep);
-      await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
-      await this.saveSession(session);
+      if (!(await this.storage.delete(`tx:${signIn}`))) return false;
+      await this.saveLoginNow(login, session, twoStep);
+      return true;
     });
+  }
+
+  private async saveLoginNow(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
+    const sealed = await this.sealer.seal("login", { ...login, savedAt: this.now() } satisfies WilmaLogin);
+    await this.storage.put("login", sealed);
+    await this.storage.put("two-step", twoStep);
+    await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
+    await this.storage.put("session", await this.sealer.seal("session", session));
   }
 
   clearLogin(): Promise<void> {
@@ -427,8 +447,12 @@ export class Vault {
     }
   }
 
-  async saveSession(state: string): Promise<void> {
-    await this.storage.put("session", await this.sealer.seal("session", state));
+  /** Only while a login is saved: a tool call that was in flight during Forget can't put its session back. */
+  saveSession(state: string): Promise<void> {
+    return this.serial(async () => {
+      const sealed = await this.sealer.seal("session", state);
+      if (await this.storage.get("login")) await this.storage.put("session", sealed);
+    });
   }
 
   async removeSession(): Promise<void> {

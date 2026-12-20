@@ -59,4 +59,15 @@ describe("grant ids in tokens", () => {
     expect(grantOf(await refreshTokenOf(request))).toBe("g1");
     expect(await request.text()).toContain("refresh_token=");
   });
+
+  it("reads the content type as the OAuth library does: any case, with parameters", async () => {
+    for (const type of ["Application/X-WWW-Form-Urlencoded", "APPLICATION/X-WWW-FORM-URLENCODED; charset=utf-8"]) {
+      const request = new Request("https://w.example/token", {
+        method: "POST",
+        headers: { "Content-Type": type },
+        body: "grant_type=refresh_token&refresh_token=owner%3Ag2%3As",
+      });
+      expect(grantOf(await refreshTokenOf(request))).toBe("g2");
+    }
+  });
 });

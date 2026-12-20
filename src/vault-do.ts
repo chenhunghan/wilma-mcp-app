@@ -64,6 +64,9 @@ export class WilmaVault extends DurableObject<Env> {
   saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean) {
     return this.vault.saveLogin(login, session, twoStep);
   }
+  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean) {
+    return this.vault.saveLoginFor(signIn, login, session, twoStep);
+  }
   clearLogin() {
     return this.vault.clearLogin();
   }

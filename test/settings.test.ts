@@ -77,15 +77,25 @@ describe("Settings page", () => {
     expect(await after.text()).toContain("Disconnected");
   });
 
-  it("refuses a disconnected app from then on, and says so when a refresh wrote its grant back", async () => {
+  it("refuses a disconnected app from then on, and doesn't list it when a refresh wrote its grant back", async () => {
     const { env, vault, revokeGrant } = setup({ resurrect: true });
     const { cookie } = await openSettings(env);
     const after = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", noWait);
     expect(await vault.grantRevoked("g1")).toBe(true);
-    expect(revokeGrant).toHaveBeenCalledTimes(2);
+    expect(revokeGrant).toHaveBeenCalledWith("g1", "owner");
+    // The grant is back in the library's store, but /mcp and /token refuse it: it's gone for the owner
     const html = await after.text();
-    expect(html).not.toContain("Disconnected.");
-    expect(html).toContain("refused from now on");
+    expect(html).toContain("Disconnected.");
+    expect(html).toContain("No apps are connected.");
+  });
+
+  it("closes Settings opened with the old PIN as soon as OWNER_PIN changes, before any PIN is entered", async () => {
+    const { env, revokeGrant } = setup();
+    const { cookie } = await openSettings(env);
+    (env as { OWNER_PIN?: string }).OWNER_PIN = "7390";
+    const res = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", noWait);
+    expect(revokeGrant).not.toHaveBeenCalled();
+    expect(await res.text()).toContain('name="pin"');
   });
 
   it("names an app with a client metadata document by its verified host, not its own name", async () => {
