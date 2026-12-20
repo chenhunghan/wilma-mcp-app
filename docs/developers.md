@@ -55,9 +55,9 @@ npm run test:e2e                  # browser tests of the sign-in pages (below)
 ## Releases and auto-updates
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/). release-please (`.github/workflows/release-please.yml`, node release type) opens a release pull request from them; merging it bumps `package.json`, writes `CHANGELOG.md` and tags `wilma-mcp-app-vX.Y.Z`.
-- People's copies run `.github/workflows/update-wilma-mcp-app.yml` every Monday, only when the repository isn't `chenhunghan/wilma-mcp-app`. It compares the copy's `package.json` version with `main`'s, downloads the release tag, three-way merges `wrangler.jsonc` with `git merge-file --ours` (the copy's name and resource IDs win), replaces every other file except `.github/`, and pushes. Workers Builds then redeploys the copy.
+- People's copies run `.github/workflows/update-wilma-mcp-app.yml` every Monday, only when the repository isn't `chenhunghan/wilma-mcp-app`. It compares the copy's `package.json` version with `main`'s, downloads the release tag, merges `wrangler.jsonc` with the new release's `scripts/merge-wrangler.mjs`, replaces every other file except `.github/`, and pushes. Workers Builds then redeploys the copy. The workflow in a copy never updates, so anything that may need fixing later belongs in a script that ships with the release.
 - The Deploy button's copy has no `.github/`, so `docs/update-wilma-mcp-app.yml` holds the same workflow. `test/update-bootstrap.test.ts` keeps the two files identical. Change both together.
-- Keep `wrangler.jsonc` changes rare: deployed copies have resource IDs written into it, and a clash stops their update.
+- `scripts/merge-wrangler.mjs` tries a three-way merge first. If that clashes, if the release the copy had can't be downloaded, or if the merged file loses the copy's Worker name or resource IDs, it takes the new release's file and writes the copy's name and resource IDs back in. A release change is never dropped; edits a parent made to `wrangler.jsonc` can be. `test/updater.test.ts` runs the workflow's own steps against fake releases.
 
 ## Upstream
 
