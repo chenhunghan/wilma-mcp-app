@@ -37,6 +37,9 @@
       },
       "OWNER_PIN": {
         "description": "The only thing you need to enter. Choose a PIN only you know, at least 4 characters. You enter it when you connect an AI assistant to your wilma-mcp-app."
+      },
+      "WILMA_ALLOWED_COLOS": {
+        "description": "Leave as HEL. Some cities' Wilmas answer only through Cloudflare in Helsinki, and HEL makes your server refuse a reply that came another way instead of showing it as empty. Clearing it turns the check off."
       }
     }
   }

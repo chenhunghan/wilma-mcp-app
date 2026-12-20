@@ -59,7 +59,9 @@ describe("package.json", () => {
 
   it("describes the Deploy form's fields", () => {
     const bindings = pkg.cloudflare.bindings;
-    expect(Object.keys(bindings).sort()).toEqual(["OAUTH_KV", "OWNER_PIN"]);
+    // Every field the form shows: the KV namespace, the secret and each var
+    expect(Object.keys(bindings).sort()).toEqual(["OAUTH_KV", "OWNER_PIN", ...Object.keys(wrangler.vars)].sort());
     expect(bindings.OWNER_PIN.description).toContain("at least 4 characters");
+    expect(bindings.WILMA_ALLOWED_COLOS.description).toContain("Leave as HEL");
   });
 });

@@ -16,7 +16,7 @@ Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and C
 
 1. Click **Deploy to Cloudflare** and sign in to Cloudflare, or sign up.
 2. Connect GitHub when Cloudflare asks. Tick **Create private Git repository**.
-3. Leave the project name, the KV namespace and the build and deploy commands as they are.
+3. Leave the project name, the KV namespace, **WILMA_ALLOWED_COLOS** (`HEL`, the Helsinki check) and the build and deploy commands as they are.
 4. Enter **OWNER_PIN**: a PIN only you know, at least 4 characters. This is the only field you fill in. You enter the PIN each time you connect an assistant.
 5. Click **Deploy**. When it finishes, open your server's address, `https://wilma-mcp-app.<you>.workers.dev`. The page shows the next steps and the address to copy.
 
