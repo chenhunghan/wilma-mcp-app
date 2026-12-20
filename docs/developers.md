@@ -71,7 +71,7 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 
 ### Output size
 
-Every conversation with this server starts with about **4,900 tokens** of fixed context: about 680 for the server instructions and about 4,200 for the 20 tool definitions (`wilma_schedule` 1,483 characters, `wilma_grades` 1,244, `wilma_summary` 1,233). Tool answers are compact JSON without bookkeeping fields, with default limits. Their real sizes still need measuring with a real family's data. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+Every conversation with this server starts with about **5,400 tokens** of fixed context: the server instructions (2,021 characters) and the 22 tool definitions (16,822 characters; the largest are `wilma_answer_invitation`, `wilma_schedule` and `wilma_invitation_slots`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
 
 ## Verification
 
@@ -81,8 +81,9 @@ Every conversation with this server starts with about **4,900 tokens** of fixed 
 - [x] TLA-ts models (December 2026) of the PIN limits, login budgets, one-time links, sign-in steps, tool logins, booking, Settings sessions and Disconnect, in `spec/` (`npm run check:models`, also in CI). They found: a link completing two sign-ins, a double click connecting an app twice, a wrong PIN bringing a finished sign-in back, a new login flagged rejected for the old password, parallel tool calls each trying a refused password, and a daily PIN limit that allowed bursts. Each is fixed, replayed against the real code in `test/races.test.ts`, and kept as a `BROKEN_` switch that the checker turns on to prove the model still catches it.
 - [x] Local workerd: setup page, OAuth discovery, registration, 401 without a token, PIN, school choice, browser binding.
 - [x] Browser tests (Chromium, fake Wilma): connect, two-step code, already logged in, one-time link, the cookie renewed on every step, the expired page. Each fails against the two sign-in bugs of December 2026 (cookie set on the first page only; a redirect after the last form post).
-- [ ] A real Wilma login from the deployed Worker (with and without two-step verification).
-- [ ] `wilma_summary` and the other tools with real data; answer sizes per tool.
+- [x] A real Wilma login from the deployed Worker, connected from Muse (December 2026). Not yet tried: an account with two-step verification.
+- [x] The tools with a real family's data, and answer sizes per tool (see Output size).
+- [ ] `wilma_invitation_slots` and `wilma_answer_invitation` on a real invitation (none was open during the winter break).
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] The Deploy to Cloudflare button end to end, and the one-time auto-update step in a copy (needs the repository to be public).
 - [ ] Free-plan limits: subrequests (50 per call) and CPU time on a family with several children.

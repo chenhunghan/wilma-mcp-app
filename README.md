@@ -75,6 +75,10 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 - What the assistants read goes to their providers, as when you paste it into a chat.
 - Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask an assistant to log out of Wilma (`wilma_logout`) to use it in the browser.
 
+## Security
+
+Found a security problem? Please report it privately, as [SECURITY.md](SECURITY.md) describes.
+
 ## For developers
 
 How it works, the Finland placement measurements, local development, releases, upstream plans and the verification checklist are in [docs/developers.md](docs/developers.md).

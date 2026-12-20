@@ -2,7 +2,8 @@
 
 TLA-ts models of the parts of wilma-mcp-app where requests that arrive
 together, or steps spread over time, could break a rule. TLA-ts turns each
-file into TLA+ and checks every reachable state (`npm run check:models`).
+file into TLA+ and checks every reachable state (`npm run check:models`, Node 26;
+the checker fetches TLA-ts 0.0.23 itself, so parents' builds don't install it).
 
 Each model is a small hand-written abstraction of the code it names, not the
 code itself: when that code changes, change the model with it. The tests in

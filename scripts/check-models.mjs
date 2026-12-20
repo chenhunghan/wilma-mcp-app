@@ -5,14 +5,22 @@
  * model can't pass by checking nothing). See spec/README.md.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dir = new URL("../spec/", import.meta.url).pathname;
 const work = mkdtempSync(join(tmpdir(), "wilma-models-"));
 writeFileSync(join(work, "package.json"), '{"type":"module"}\n');
-const tla = new URL("../node_modules/tla-ts/dist/cli.js", import.meta.url).pathname;
+// Not a dependency: every copy's Cloudflare build would install its 58 MB. Fetched here, pinned.
+const TLA_TS = "0.0.23";
+const cache = join(tmpdir(), `wilma-mcp-app-tla-ts-${TLA_TS}`);
+const tla = join(cache, "node_modules/tla-ts/dist/cli.js");
+if (!existsSync(tla)) {
+  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+  const got = spawnSync(npm, ["install", "--prefix", cache, "--ignore-scripts", "--no-audit", "--no-fund", `tla-ts@${TLA_TS}`], { stdio: "inherit" });
+  if (got.status !== 0) process.exit(got.status ?? 1);
+}
 
 function check(file) {
   const run = spawnSync(process.execPath, [tla, file, "-noTE", "-metadir", join(work, "meta")], { encoding: "utf8" });
