@@ -1,0 +1,17 @@
+# Changelog
+
+## [0.2.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.1.0...wilma-mcp-app-v0.2.0) (2026-12-20)
+
+
+### Features
+
+* list invitation time slots and book, cancel or decline them ([e2abf87](https://github.com/chenhunghan/wilma-mcp-app/commit/e2abf87c4087347aabe0cfe11a2264514e9c8b2a))
+* shorter tool descriptions and answers (aikarjal/wilmai[#33](https://github.com/chenhunghan/wilma-mcp-app/issues/33), [#34](https://github.com/chenhunghan/wilma-mcp-app/issues/34)) ([d3a2de6](https://github.com/chenhunghan/wilma-mcp-app/commit/d3a2de6fefdfba58164552a763ced28bc0a10ad7))
+
+
+### Bug Fixes
+
+* a new PIN, Forget and Disconnect hold against requests in flight ([0f8e35f](https://github.com/chenhunghan/wilma-mcp-app/commit/0f8e35fbb48732e85adad3824fff9d2d78e68db8))
+* close the gaps from the second security review ([0afb9d9](https://github.com/chenhunghan/wilma-mcp-app/commit/0afb9d9fee7bfb062a9715fc65fea252c221fce5))
+* requests that arrive together can't double a sign-in or retry a refused password ([c262120](https://github.com/chenhunghan/wilma-mcp-app/commit/c2621204388a7c066b9b856f1055582d470ac0c4))
+* shorter wilma_answer_invitation definition ([6360c56](https://github.com/chenhunghan/wilma-mcp-app/commit/6360c56dcf50b683e9a4d12e6ecf110e4dbbab5e))
