@@ -98,12 +98,10 @@ interface Entry {
 /** Everyone Wilma offers this child's guardian to write to, once each, the child's own people first. */
 async function recipientsOf(client: WilmaClient): Promise<Entry[]> {
   const [all, details] = await Promise.all([client.messages.recipients(), client.student.get()]);
-  // The child's own teachers: the list behind its "all own teachers" group
-  const ownGroup = all.find((r) => r.kind === "group" && /[?&]r_ownteachers=/.test(r.composePath))?.group;
-  // The recipient list says what someone is, not whose: only the own-teachers list, the child and its guardians are the child's.
-  // The child's other groups come from its front page (messageGroups).
+  // Teachers and groups on a school's tab (school set) are the whole school's; the child's own panel and its
+  // own-teachers list have no school. The child's other groups come from its front page (messageGroups).
   const isOwn = (r: MessageRecipient) =>
-    r.kind === "teacher" || r.kind === "group" ? !!ownGroup && r.group === ownGroup : r.kind === "guardian" || r.kind === "student";
+    r.kind === "teacher" || r.kind === "group" ? !r.school : r.kind === "guardian" || r.kind === "student";
   const ranks: Partial<Record<MessageRecipient["kind"], number>> = { group: 0, teacher: 1, guardian: 2, student: 3 };
   const rank = (r: MessageRecipient) => ranks[r.kind] ?? 4;
   const ordered: { r: MessageRecipient; role?: string; own: boolean }[] = [
