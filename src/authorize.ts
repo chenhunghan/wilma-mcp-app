@@ -365,7 +365,12 @@ async function finish(env: Env, id: string, tx: SignInTransaction): Promise<Resp
       scope: request.scope,
       props: { person: "owner" },
     });
-    return new Response(null, { status: 302, headers: { Location: redirectTo, "Set-Cookie": clear } });
+    return page({
+      title: "Connected",
+      body: `<h1>Connected</h1><p>Going back to ${escapeHtml(tx.client?.host ?? "your chat app")}…</p><p><a href="${escapeHtml(redirectTo)}">Continue</a> if nothing happens.</p>`,
+      refresh: redirectTo,
+      headers: { "Set-Cookie": clear },
+    });
   }
   return page({
     title: "Logged in",
@@ -436,8 +441,6 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
     title,
     body: `<h1>${title}</h1>${who}${err}<form method="post" action="${action}">${hidden}${fields}</form>`,
     status: error ? 400 : 200,
-    // CSP form-action also covers the redirect after the final POST, so the client's origin must be allowed
-    formAction: tx.kind === "authorize" ? redirectOrigin(tx) : undefined,
   });
 }
 
@@ -473,14 +476,6 @@ function tooManyPage(retryAfterMs: number): Response {
     `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
     429,
   );
-}
-
-function redirectOrigin(tx: SignInTransaction): string[] {
-  try {
-    return [new URL(tx.authRequest!.redirectUri).origin];
-  } catch {
-    return [];
-  }
 }
 
 /**
