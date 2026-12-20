@@ -1,6 +1,6 @@
 # wilma-mcp-app
 
-Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child. It can also book a time for a parents' evening or a learning discussion, after you pick the time. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
+Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also book a time for a parents' evening or a learning discussion, after you pick the time. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
 
 > Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
 
