@@ -100,8 +100,19 @@ function mfaFor(login: WilmaLogin) {
  * A sign-in page on this Worker, as a tool answer: the person opens it, signs
  * in to Wilma there, and asks again. Their password never goes through the chat.
  */
-async function signInAnswer(env: Env, origin: string, reason: string): Promise<CallToolResult> {
+export async function signInAnswer(
+  env: Env,
+  origin: string,
+  reason: string,
+  isError = true,
+): Promise<CallToolResult> {
   const link = await createSignInLink(vaultOf(env), new Sealer(() => encryptionKey(env)), origin);
+  if (!link) {
+    return textResult(
+      `${reason}\nToo many sign-in links were made in the last hour; try again later. Don't retry now.`,
+      true,
+    );
+  }
   return textResult(
     [
       reason,
@@ -109,7 +120,7 @@ async function signInAnswer(env: Env, origin: string, reason: string): Promise<C
       link,
       "Then try again. Never ask the user to type their Wilma password or a verification code into the chat.",
     ].join("\n"),
-    true,
+    isError,
   );
 }
 
@@ -121,7 +132,18 @@ export async function withAccess(
 ): Promise<CallToolResult> {
   const vault = useWorker(env);
   const [login, version] = await Promise.all([vault.loadLogin(), vault.loginVersion()]);
-  if (!login) return signInAnswer(env, origin, "Nobody has logged in to Wilma on this server yet.");
+  if (!login) {
+    return signInAnswer(
+      env,
+      origin,
+      (await vault.loginUnreadable())
+        ? "The saved Wilma login can't be opened: this server's TOKEN_ENCRYPTION_KEY changed. Put the old key back, or log in again."
+        : "Nobody has logged in to Wilma on this server yet.",
+    );
+  }
+  if (await vault.loginRejected(version)) {
+    return signInAnswer(env, origin, "Wilma rejected the saved login (the password may have changed), so this server stopped using it.");
+  }
   const account: AccessAccount = {
     profile: profileOf(login),
     keys: keysFor(version),
@@ -131,6 +153,8 @@ export async function withAccess(
   try {
     return await run(new WilmaAccess(account));
   } catch (err) {
+    // Logging in again with a refused password could get the account locked
+    if (err instanceof AuthenticationError) await vault.markLoginRejected(version);
     return errorAnswer(env, origin, err);
   }
 }

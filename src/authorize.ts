@@ -15,24 +15,38 @@ import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, vaultOf, type Env } from "./env.js";
 import { escapeHtml, page } from "./html.js";
 import { checkSignInLink } from "./signin-link.js";
-import { findTenant } from "./tenants.js";
+import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
 import { outsideFinland } from "./transport.js";
-import { LIMITS, type SignInTransaction } from "./vault.js";
+import { LIMITS, type PassphraseResult, type SignInTransaction } from "./vault.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { tryLogin } from "./wilma.js";
 
 const COOKIE = "__Host-wm-";
 
-/** Sign-ins one IP may start per 10 minutes: plenty for a person, little for a script. */
+/** Sign-ins one IP may start per 15 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
 
-/** Where chat apps send people back to; anything else gets a warning. */
-// Muse's redirect host isn't known yet, so Muse users see the warning.
-const KNOWN_HOSTS = new Set(["claude.ai", "claude.com", "chatgpt.com", "chat.openai.com"]);
+/**
+ * Where chat apps send people back to, whole: a host alone would also cover
+ * other callbacks there that anyone can set up (a custom GPT's, for one).
+ * Anything else gets a warning.
+ */
+const KNOWN_REDIRECTS = [
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://agent.meta.ai/api/hatch/oauth/callback",
+];
+
+const SIGN_IN_EXPIRED =
+  "This sign-in page timed out (15 minutes) or was opened in another browser. Go back to your chat app and connect again.";
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
+  // Before parsing: a client metadata URL makes the provider fetch it
+  const limited = await limitStarts(request, env);
+  if (limited) return limited;
   let authRequest: AuthRequest;
   try {
     authRequest = await env.OAUTH_PROVIDER.parseAuthRequest(request);
@@ -51,7 +65,7 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
       name: consent.clientDomain ?? consent.clientName,
       verified: consent.clientDomain !== undefined,
       host: consent.redirectHost,
-      known: !consent.redirectIsLoopback && KNOWN_HOSTS.has(consent.redirectHost),
+      known: !consent.redirectIsLoopback && KNOWN_REDIRECTS.includes(authRequest.redirectUri),
     },
     stage: "passphrase",
   });
@@ -59,6 +73,8 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
+  const limited = await limitStarts(request, env);
+  if (limited) return limited;
   const token = new URL(request.url).searchParams.get("t") ?? "";
   const sealer = new Sealer(() => encryptionKey(env));
   // Opening the link doesn't use it up (previews, reloads): signing in does
@@ -77,43 +93,55 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
   });
 }
 
+async function limitStarts(request: Request, env: Env): Promise<Response | null> {
+  const limit = await vaultOf(env).rateLimit(`start:${await clientKey(request)}`, STARTS_PER_IP, LIMITS.signInMs);
+  return limit.ok ? null : tooManyPage(limit.retryAfterMs);
+}
+
+/** The cookie that binds a sign-in to this browser; set again on every step, as the sign-in's expiry moves. */
+function bindCookie(id: string, secret: string): string {
+  return `${COOKIE}${id}=${secret}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${LIMITS.signInMs / 1000}`;
+}
+
 async function startSignIn(
   request: Request,
   env: Env,
-  start: Omit<SignInTransaction, "browser" | "attempts">,
+  start: Omit<SignInTransaction, "browser">,
 ): Promise<Response> {
-  const vault = vaultOf(env);
-  const limit = await vault.rateLimit(`start:${await clientKey(request)}`, STARTS_PER_IP, LIMITS.signInMs);
-  if (!limit.ok) return tooManyPage(limit.retryAfterMs);
   const id = randomId();
   const secret = randomId();
-  const tx: SignInTransaction = { ...start, browser: await sha256Hex(secret), attempts: 0 };
-  await vault.putSignIn(id, tx);
+  const tx: SignInTransaction = { ...start, browser: await sha256Hex(secret) };
+  await vaultOf(env).putSignIn(id, tx);
   const res = render(id, tx);
-  res.headers.append(
-    "Set-Cookie",
-    `${COOKIE}${id}=${secret}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${LIMITS.signInMs / 1000}`,
-  );
+  res.headers.append("Set-Cookie", bindCookie(id, secret));
   return res;
 }
 
 async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const form = await request.formData();
   const id = String(form.get("tx") ?? "");
-  const vault = vaultOf(env);
-  const tx = /^[\w-]{10,40}$/.test(id) ? await vault.getSignIn(id) : null;
+  const tx = /^[\w-]{10,40}$/.test(id) ? await vaultOf(env).getSignIn(id) : null;
   const secret = cookie(request, `${COOKIE}${id}`);
-  if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) {
-    return errorPage("This sign-in expired or was started in another browser. Start again.", 400);
-  }
+  if (!tx || !secret || (await sha256Hex(secret)) !== tx.browser) return errorPage(SIGN_IN_EXPIRED, 400);
+  const res = await signInStep(request, env, form, id, tx);
+  // The last step clears the cookie; every other one renews it
+  if (!res.headers.has("Set-Cookie")) res.headers.append("Set-Cookie", bindCookie(id, secret));
+  return res;
+}
 
+async function signInStep(
+  request: Request,
+  env: Env,
+  form: FormData,
+  id: string,
+  tx: SignInTransaction,
+): Promise<Response> {
+  const vault = vaultOf(env);
   if (tx.stage === "passphrase") {
     const check = await vault.checkPassphrase(String(form.get("passphrase") ?? ""), await clientKey(request));
     if (!check.ok) {
-      const error = check.retryAfterMs
-        ? `Too many wrong tries. Try again in ${Math.ceil(check.retryAfterMs / 60_000)} minutes.`
-        : "That password isn't right.";
-      return render(id, tx, error);
+      await vault.putSignIn(id, tx);
+      return render(id, tx, passphraseError(check));
     }
     // Already logged in to Wilma (e.g. connecting a second app): done, unless
     // the owner asked to log in again (another account, a new password)
@@ -165,13 +193,15 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
     if (!username || !password) return render(id, tx, "Enter your Wilma username and password.");
     // A one-time link renews the saved login; another account needs the passphrase
     const saved = tx.kind === "signin" ? await vault.loginInfo() : null;
-    if (saved && (saved.baseUrl !== tx.school.url || saved.username.toLowerCase() !== username.toLowerCase())) {
+    if (saved && (saved.baseUrl !== tx.school.url || foldName(saved.username) !== foldName(username))) {
       return render(
         id,
         tx,
         `This server is connected to ${saved.label ?? saved.baseUrl} as ${saved.username}. To use another Wilma account, connect again from your chat app and tick "Log in to Wilma again" after the password.`,
       );
     }
+    // Wilma gets the saved spelling, not a look-alike that folds to it
+    if (saved) tx.username = saved.username;
     delete tx.choices;
     tx.stage = "wilma";
     return attemptLogin(env, id, tx, password);
@@ -187,7 +217,7 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   return attemptLogin(env, id, tx, tx.password ?? "", key || undefined, typed);
 }
 
-/** One Wilma login from the page; each counts toward the sign-in's attempts. */
+/** One Wilma login from the page, reserved against the limits before it's made. */
 async function attemptLogin(
   env: Env,
   id: string,
@@ -197,11 +227,25 @@ async function attemptLogin(
   code?: string,
 ): Promise<Response> {
   const vault = vaultOf(env);
-  if (tx.attempts >= LIMITS.maxAttempts) {
+  const turn = await vault.reserveWilmaLogin(id, tx.linkNonce);
+  if (!turn.ok) {
+    if (turn.scope === "server") {
+      await vault.putSignIn(id, tx);
+      return render(
+        id,
+        tx,
+        `Too many Wilma logins from this server lately. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.`,
+      );
+    }
     await vault.deleteSignIn(id);
-    return errorPage("Too many attempts. Start again.", 429);
+    if (tx.linkNonce) await vault.consumeLinkNonce(tx.linkNonce);
+    return errorPage(
+      tx.kind === "signin"
+        ? "Too many attempts. Ask in your chat for a new sign-in link."
+        : "Too many attempts. Go back to your chat app and connect again.",
+      429,
+    );
   }
-  tx.attempts++;
   const school = tx.school!;
   const profile = { baseUrl: school.url, username: tx.username ?? "", password };
   const inMfa = tx.stage === "mfa";
@@ -263,11 +307,25 @@ type Resolved =
   | { choices: { url: string; name: string }[] }
   | { error: string };
 
-/** A Wilma address, or a city or school name to look up. */
+/**
+ * A Wilma from the list (by name), a Wilma address, or a city or school name
+ * to look up. Addresses must be on inschool.fi, where every listed Wilma is:
+ * the password is sent there.
+ */
 async function resolveSchool(query: string): Promise<Resolved> {
+  const named = tenantNamed(query);
+  if (named) return { school: { url: named.url, name: named.name } };
   if (/^https?:\/\//i.test(query) || /\.inschool\.fi\/?$/i.test(query)) {
-    const url = normalizeTenantUrl(/^https?:\/\//i.test(query) ? query : `https://${query}`);
-    if (!/^https:\/\/[a-z0-9.-]+(\/[\w./-]*)?$/i.test(url)) return { error: "That isn't a Wilma address." };
+    let host: string;
+    try {
+      host = new URL(/^https?:\/\//i.test(query) ? query : `https://${query}`).hostname.toLowerCase();
+    } catch {
+      return { error: "That isn't a Wilma address." };
+    }
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.inschool\.fi$/.test(host)) {
+      return { error: "That isn't a Wilma address. Wilma addresses end in .inschool.fi." };
+    }
+    const url = normalizeTenantUrl(`https://${host}`);
     return { school: { url, name: findTenant(url)?.name ?? url } };
   }
   try {
@@ -307,7 +365,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   const err = error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : "";
   const c = tx.kind === "authorize" ? tx.client : undefined;
   const who = c
-    ? `<div class="who"><strong>${escapeHtml(c.name)}</strong>${c.verified ? "" : ` <span class="muted">(name not verified)</span>`} wants to read your Wilma through wilma-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
+    ? `<div class="who">${c.verified ? `<strong>${escapeHtml(c.name)}</strong>` : `An app calling itself <strong>${escapeHtml(c.name)}</strong> <span class="muted">(name not verified)</span>`} wants to read your Wilma through wilma-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
         c.known
           ? ""
           : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it can read your children's Wilma.</p>`
@@ -318,8 +376,9 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
   const wilmaFields = (withSchool: boolean) => `${
     withSchool
       ? `<label for="school">School's Wilma</label>
-<input id="school" name="school" value="${escapeHtml(tx.school?.name ?? "")}" placeholder="City, school or https://….inschool.fi" required ${tx.school ? "" : "autofocus"}>
-<p class="muted">Most city schools use their city's Wilma: type the city.</p>`
+<input id="school" name="school" list="wilmas" value="${escapeHtml(tx.school?.name ?? "")}" placeholder="Type a city or school, then pick" autocomplete="off" data-1p-ignore data-lpignore="true" required ${tx.school ? "" : "autofocus"}>
+<datalist id="wilmas">${tenantOptions()}</datalist>
+<p class="muted">Most city schools use their city's Wilma, e.g. Helsingin kaupunki for Helsinki.</p>`
       : ""
   }
 <label for="username">Wilma username</label>
@@ -356,7 +415,7 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
 <details><summary>Or save the setup key, so you're never asked again</summary>
 <p class="muted" style="margin-top:8px">When Wilma ends the session, this server has to log in again. With the authenticator setup key (the letters and digits shown when you added Wilma to your authenticator app) it makes the code itself. Without it, your chat app gives you a link like this one each time. The key is kept encrypted, like your password.</p>
 <label for="setup_key">Authenticator setup key</label>
-<input id="setup_key" name="setup_key" autocomplete="off" autocapitalize="characters" spellcheck="false">
+<input id="setup_key" name="setup_key" type="password" autocomplete="off" data-1p-ignore autocapitalize="characters" spellcheck="false">
 </details>
 <button type="submit">Verify</button>`;
   }
@@ -367,6 +426,25 @@ function render(id: string, tx: SignInTransaction, error?: string): Response {
     // CSP form-action also covers the redirect after the final POST, so the client's origin must be allowed
     formAction: tx.kind === "authorize" ? redirectOrigin(tx) : undefined,
   });
+}
+
+function passphraseError(check: Exclude<PassphraseResult, { ok: true }>): string {
+  const minutes = "retryAfterMs" in check ? Math.ceil(check.retryAfterMs / 60_000) : 0;
+  switch (check.reason) {
+    case "unset":
+      return `This server's password (OWNER_PASSPHRASE) isn't set, or is shorter than ${LIMITS.minPassphraseLength} characters. Set a longer one in the Cloudflare dashboard, then try again.`;
+    case "locked":
+      return `Too many wrong tries. Try again in ${minutes} minutes.`;
+    case "locked-for-all":
+      return `Too many wrong passwords today from many networks, so this server refuses every password for now. Try again in ${Math.ceil(minutes / 60)} hours. Apps already connected keep working.`;
+    default:
+      return "That password isn't right.";
+  }
+}
+
+/** Usernames compared as Wilma would most likely treat them: case and look-alike forms folded. */
+function foldName(name: string): string {
+  return name.normalize("NFKC").toLowerCase();
 }
 
 function errorPage(message: string, status: number): Response {

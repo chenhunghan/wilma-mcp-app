@@ -37,8 +37,20 @@ export class WilmaVault extends DurableObject<Env> {
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
   }
+  reserveWilmaLogin(signIn: string, linkNonce?: string) {
+    return this.vault.reserveWilmaLogin(signIn, linkNonce);
+  }
   loadLogin() {
     return this.vault.loadLogin();
+  }
+  loginUnreadable() {
+    return this.vault.loginUnreadable();
+  }
+  markLoginRejected(version: number) {
+    return this.vault.markLoginRejected(version);
+  }
+  loginRejected(version: number) {
+    return this.vault.loginRejected(version);
   }
   loginInfo() {
     return this.vault.loginInfo();

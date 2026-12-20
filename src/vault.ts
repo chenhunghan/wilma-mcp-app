@@ -65,30 +65,53 @@ export interface SignInTransaction {
   password?: string;
   /** signin: the one-time link's nonce, used up when the sign-in succeeds */
   linkNonce?: string;
-  /** Wilma password and code attempts so far */
-  attempts: number;
 }
 
 export const LIMITS = {
   /** Wrong passphrases from one client (IP) before it's locked out */
   maxFailures: 5,
   lockoutMs: 15 * 60_000,
+  /**
+   * Wrong passphrases from everyone before every passphrase is refused until
+   * the day is over: guesses spread over many addresses still run out.
+   * Apps already connected keep working.
+   */
+  maxFailuresPerDay: 50,
+  dayMs: 86_400_000,
+  /** A shorter OWNER_PASSPHRASE is refused, like a missing one */
+  minPassphraseLength: 12,
   /** Sign-ins in progress and one-time links */
-  signInMs: 10 * 60_000,
-  /** Wilma password and code attempts per sign-in (each one is a Wilma login) */
+  signInMs: 15 * 60_000,
+  /** Wilma logins (password or code) per sign-in, and per one-time link */
   maxAttempts: 5,
+  /** Wilma logins from the sign-in pages, all sign-ins together */
+  maxLoginsPerWindow: 10,
+  loginWindowMs: 15 * 60_000,
+  /** One-time sign-in links made per hour */
+  maxLinksPerHour: 30,
+  /** Expired records are swept at most this often per prefix */
+  sweepEveryMs: 10 * 60_000,
 } as const;
 
 type Expiring = { exp: number; sealed: string };
 
-export type PassphraseResult = { ok: true } | { ok: false; retryAfterMs?: number };
+export type PassphraseResult =
+  | { ok: true }
+  | { ok: false; reason: "wrong" | "unset" }
+  | { ok: false; reason: "locked" | "locked-for-all"; retryAfterMs: number };
 
 export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 
+export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
+
 export class Vault {
   private sealer: Sealer;
-  /** Passphrase checks run one at a time: parallel wrong guesses must each count */
-  private passphraseQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * Counters change one at a time: the passphrase comparison awaits WebCrypto,
+   * which lets other requests in between reading a count and writing it back.
+   */
+  private queue: Promise<unknown> = Promise.resolve();
+  private lastSweep = new Map<string, number>();
 
   constructor(
     private storage: VaultStorage,
@@ -104,62 +127,106 @@ export class Vault {
 
   // ── Owner passphrase ──────────────────────────────
 
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
   /**
-   * Constant-time check; 5 failures lock that client out for 15 minutes.
-   * Per client (a hash of the IP), so nobody can lock the owner out.
+   * Constant-time check. 5 failures lock that client (a hash of the IP) out for
+   * 15 minutes, so one network can't lock the owner out; 50 failures a day from
+   * everyone together refuse every passphrase for the rest of the day.
    */
   checkPassphrase(input: string, client = ""): Promise<PassphraseResult> {
-    // The comparison awaits WebCrypto, which lets other requests in between
-    // reading the failure count and writing it back.
-    const run = this.passphraseQueue.then(() => this.checkPassphraseNow(input, client));
-    this.passphraseQueue = run.catch(() => undefined);
-    return run;
+    return this.serial(() => this.checkPassphraseNow(input, client));
   }
 
   private async checkPassphraseNow(input: string, client: string): Promise<PassphraseResult> {
+    const passphrase = this.secrets.passphrase;
+    if (!passphrase || passphrase.length < LIMITS.minPassphraseLength) return { ok: false, reason: "unset" };
     const key = `passphrase:${client}`;
     const now = this.now();
+    const day = await this.bucket("passphrase-day", LIMITS.dayMs);
+    if (day.count >= LIMITS.maxFailuresPerDay) {
+      return { ok: false, reason: "locked-for-all", retryAfterMs: day.exp - now };
+    }
     const saved = await this.storage.get<{ failures: number; lockedUntil?: number; exp: number }>(
       key,
     );
     // Failures older than the lockout window don't count any more
     const state = saved && saved.exp > now ? saved : { failures: 0, lockedUntil: undefined };
     if (state.lockedUntil && state.lockedUntil > now) {
-      return { ok: false, retryAfterMs: state.lockedUntil - now };
+      return { ok: false, reason: "locked", retryAfterMs: state.lockedUntil - now };
     }
-    const passphrase = this.secrets.passphrase;
-    if (passphrase && (await constantTimeEqual(input, passphrase))) {
+    if (await constantTimeEqual(input, passphrase)) {
       await this.storage.delete(key);
       return { ok: true };
     }
+    await this.storage.put("rate:passphrase-day", { count: day.count + 1, exp: day.exp });
     const failures = (state.lockedUntil ? 0 : state.failures) + 1;
     await this.sweep("passphrase:");
     if (failures >= LIMITS.maxFailures) {
       const lockedUntil = now + LIMITS.lockoutMs;
       await this.storage.put(key, { failures: 0, lockedUntil, exp: lockedUntil });
-      return { ok: false, retryAfterMs: LIMITS.lockoutMs };
+      return { ok: false, reason: "locked", retryAfterMs: LIMITS.lockoutMs };
     }
     await this.storage.put(key, { failures, exp: now + LIMITS.lockoutMs });
-    return { ok: false };
+    return { ok: false, reason: "wrong" };
   }
 
   // ── Rate limits ───────────────────────────────────
 
   /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
-  async rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
-    const key = `rate:${bucket}`;
+  rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
+    return this.serial(async () => {
+      const current = await this.bucket(bucket, windowMs);
+      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      await this.sweep("rate:");
+      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      return { ok: true };
+    });
+  }
+
+  /**
+   * Reserves one Wilma login from a sign-in page before it's made, so parallel
+   * requests can't run more than the limits: 5 per sign-in, 5 per one-time
+   * link (across the sign-ins it opens), 10 per 15 minutes for the server.
+   */
+  reserveWilmaLogin(signIn: string, linkNonce?: string): Promise<AttemptResult> {
+    return this.serial(async () => {
+      const now = this.now();
+      const buckets: { key: string; limit: number; windowMs: number; scope: "signin" | "server" }[] = [
+        { key: `login:tx:${signIn}`, limit: LIMITS.maxAttempts, windowMs: LIMITS.signInMs, scope: "signin" },
+        ...(linkNonce
+          ? [{ key: `login:link:${linkNonce}`, limit: LIMITS.maxAttempts, windowMs: LIMITS.signInMs, scope: "signin" as const }]
+          : []),
+        { key: "login:all", limit: LIMITS.maxLoginsPerWindow, windowMs: LIMITS.loginWindowMs, scope: "server" },
+      ];
+      const states = await Promise.all(buckets.map((b) => this.bucket(b.key, b.windowMs)));
+      const full = buckets.findIndex((b, i) => states[i].count >= b.limit);
+      if (full >= 0) return { ok: false, scope: buckets[full].scope, retryAfterMs: states[full].exp - now };
+      await this.sweep("rate:");
+      for (const [i, b] of buckets.entries()) {
+        await this.storage.put(`rate:${b.key}`, { count: states[i].count + 1, exp: states[i].exp });
+      }
+      return { ok: true };
+    });
+  }
+
+  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(key);
-    const current = rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
-    if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - now };
-    await this.sweep("rate:");
-    await this.storage.put(key, { count: current.count + 1, exp: current.exp });
-    return { ok: true };
+    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
+    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
   }
 
   // ── The Wilma login ───────────────────────────────
 
-  /** The login; null when there's none or it can't be opened (the key changed). */
+  /**
+   * The login; null when there's none or it can't be opened. A login sealed
+   * under another key is kept: putting the old key back recovers it, and the
+   * next sign-in replaces it.
+   */
   async loadLogin(): Promise<WilmaLogin | null> {
     const sealed = await this.storage.get<string>("login");
     if (!sealed) return null;
@@ -167,10 +234,25 @@ export class Vault {
       return await this.sealer.open<WilmaLogin>("login", sealed);
     } catch (err) {
       if (!(err instanceof UnsealError)) throw err;
-      // Sealed under another key: useless now, sign in again
-      await this.clearLogin();
       return null;
     }
+  }
+
+  /** A login is saved but loadLogin can't open it: the encryption key changed. */
+  async loginUnreadable(): Promise<boolean> {
+    return !!(await this.storage.get<string>("login")) && !(await this.loadLogin());
+  }
+
+  /**
+   * Wilma refused this saved login (`version`): tools stop logging in with it,
+   * which could lock the account, until a sign-in saves a new one.
+   */
+  async markLoginRejected(version: number): Promise<void> {
+    await this.storage.put("login-rejected", version);
+  }
+
+  async loginRejected(version: number): Promise<boolean> {
+    return (await this.storage.get<number>("login-rejected")) === version;
   }
 
   /** The login without its secrets, for pages and the account tool. */
@@ -251,8 +333,9 @@ export class Vault {
 
   // ── One-time sign-in links ────────────────────────
 
-  /** A single-use nonce for a sign-in link, valid for 10 minutes. */
-  async issueLinkNonce(): Promise<{ nonce: string; exp: number }> {
+  /** A single-use nonce for a sign-in link; null once the hour's links are used up. */
+  async issueLinkNonce(): Promise<{ nonce: string; exp: number } | null> {
+    if (!(await this.rateLimit("links", LIMITS.maxLinksPerHour, 3_600_000)).ok) return null;
     const nonce = randomId();
     const exp = this.now() + LIMITS.signInMs;
     await this.sweep("link:");
@@ -298,9 +381,14 @@ export class Vault {
     }
   }
 
-  /** Deletes expired records under a prefix, so abandoned sign-ins don't pile up. */
+  /**
+   * Deletes expired records under a prefix, so abandoned sign-ins don't pile
+   * up. Listing reads every row, so at most every 10 minutes per prefix.
+   */
   private async sweep(prefix: string): Promise<void> {
     const now = this.now();
+    if (now - (this.lastSweep.get(prefix) ?? -Infinity) < LIMITS.sweepEveryMs) return;
+    this.lastSweep.set(prefix, now);
     for (const [key, rec] of await this.storage.list<{ exp?: number }>({ prefix })) {
       if (typeof rec?.exp === "number" && rec.exp <= now) await this.storage.delete(key);
     }

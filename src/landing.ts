@@ -4,6 +4,7 @@
  */
 import { keyBytes } from "./crypto.js";
 import type { Env } from "./env.js";
+import { LIMITS } from "./vault.js";
 import { copyScript, escapeHtml, page } from "./html.js";
 
 export const DISCLAIMER =
@@ -19,7 +20,9 @@ export async function landing(request: Request, env: Env, version: string): Prom
       () => true,
     ));
   const warning = !env.OWNER_PASSPHRASE
-    ? `<p class="error" role="alert">Almost ready: this wilma-mcp-app has no password yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PASSPHRASE</code> with a password only you know.</p>`
+    ? `<p class="error" role="alert">Almost ready: this wilma-mcp-app has no password yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PASSPHRASE</code> with a password only you know, at least ${LIMITS.minPassphraseLength} characters long.</p>`
+    : env.OWNER_PASSPHRASE.length < LIMITS.minPassphraseLength
+      ? `<p class="error" role="alert">Not ready: the <code>OWNER_PASSPHRASE</code> secret is shorter than ${LIMITS.minPassphraseLength} characters, so sign-ins refuse it. Set a longer one in the Cloudflare dashboard.</p>`
     : badKey
       ? `<p class="error" role="alert">Not ready: the optional <code>TOKEN_ENCRYPTION_KEY</code> secret is too short. Use 64 hex characters (<code>openssl rand -hex 32</code>), or delete it to let wilma-mcp-app make its own key.</p>`
       : "";

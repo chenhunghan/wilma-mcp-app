@@ -1,14 +1,14 @@
 /**
  * One-time Wilma sign-in links, for when a tool needs a person: no login yet,
  * Wilma refused the saved password, or a two-step code is needed and no
- * authenticator key is saved. `/signin?t=…`, HMAC-signed, valid for 10
+ * authenticator key is saved. `/signin?t=…`, HMAC-signed, valid for 15
  * minutes, used up by the first sign-in it completes (opening it doesn't:
  * link previews and reloads would spend it). Reconnecting the app is never needed.
  */
 import type { Sealer } from "./crypto.js";
 
 export interface LinkVault {
-  issueLinkNonce(): Promise<{ nonce: string; exp: number }>;
+  issueLinkNonce(): Promise<{ nonce: string; exp: number } | null>;
   peekLinkNonce(nonce: string): Promise<boolean>;
 }
 
@@ -17,8 +17,10 @@ export async function createSignInLink(
   sealer: Sealer,
   origin: string,
   person = "owner",
-): Promise<string> {
-  const { nonce, exp } = await vault.issueLinkNonce();
+): Promise<string | null> {
+  const issued = await vault.issueLinkNonce();
+  if (!issued) return null;
+  const { nonce, exp } = issued;
   const token = await sealer.sign(JSON.stringify({ n: nonce, exp, p: person }));
   return `${origin}/signin?t=${encodeURIComponent(token)}`;
 }

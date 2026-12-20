@@ -31,7 +31,7 @@ Needs a Cloudflare account (the free plan works for the spike) and Node 20+.
 
 ```sh
 npm install
-npx wrangler secret put OWNER_PASSPHRASE   # a long password only you know
+npx wrangler secret put OWNER_PASSPHRASE   # a password only you know, at least 12 characters
 npm run deploy                             # or: cf deploy
 ```
 
@@ -60,7 +60,9 @@ npm run check                     # TypeScript
 
 ## Privacy
 
-- The Wilma password, the authenticator key and the session are sealed with AES-GCM in a Durable Object in **your** Cloudflare account. The password goes only to your school's Wilma.
+- The Wilma password, the authenticator key and the session are sealed with AES-GCM in a Durable Object in **your** Cloudflare account. The password goes only to your school's Wilma: the sign-in page accepts only `*.inschool.fi` addresses, where every listed Wilma is.
+- With a saved authenticator key, the server holds both of your Wilma factors. Whoever controls your Cloudflare account or this Worker's code could log in as you. The generated encryption key sits in the same account, so it only protects against a leak of the stored data alone. Saving the key is optional: without it, you get a sign-in link whenever Wilma asks for a code.
+- Sign-in limits: 5 wrong passphrases per network lock that network out for 15 minutes. 50 wrong passphrases a day from everyone together refuse every passphrase until the day is over; connected apps keep working. Wilma logins from the sign-in pages: 5 per sign-in or link, 10 per 15 minutes in all. After Wilma refuses the saved password, tools stop using it until you sign in again.
 - Cloudflare stores no logs of this Worker (`observability` off); nothing logs requests, tool arguments or results.
 - What the assistants read goes to their providers, as when you paste it into a chat.
 - Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask an assistant to log out of Wilma (`wilma_logout`) to use it in the browser.
@@ -82,10 +84,11 @@ Every conversation with this server starts with about **4,900 tokens** of fixed 
 ## Verification
 
 - [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list.
+- [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed passphrase guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change. Open: no page to list or revoke connected apps.
 - [x] Local workerd: setup page, OAuth discovery, registration, 401 without a token, passphrase, school choice, browser binding.
 - [ ] A real Wilma login from the deployed Worker (with and without two-step verification).
 - [ ] `wilma_summary` and the other tools with real data; answer sizes per tool.
-- [ ] ChatGPT and Muse connected to the same Worker, sharing the session.
+- [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] Free-plan limits: subrequests (50 per call) and CPU time on a family with several children.
 
 ## License

@@ -23,11 +23,12 @@ const GRANT_IDLE_TTL = 60 * 86_400;
 /**
  * Client registrations each write to KV (free plan: 1,000 writes a day, which
  * token refreshes need too). A person connects a few apps; a script could
- * use up the day's writes.
+ * use up the day's writes. The shared bucket is hourly, so filling it keeps
+ * the owner from adding an app for an hour at most.
  */
 const REGISTRATIONS = {
-  perIp: { limit: 10, windowMs: 3_600_000 },
-  all: { limit: 50, windowMs: 86_400_000 },
+  perIp: { limit: 5, windowMs: 3_600_000 },
+  all: { limit: 10, windowMs: 3_600_000 },
 };
 
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
@@ -89,6 +90,8 @@ function providerFor(origin: string): OAuthProvider<Env> {
       tokenEndpoint: "/token",
       clientRegistrationEndpoint: "/register",
       clientIdMetadataDocumentEnabled: true,
+      // A kept copy is a KV write per document URL, which anyone can vary
+      clientIdMetadataDocumentFallback: false,
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
       refreshTokenTTL: GRANT_IDLE_TTL,
       refreshTokenIdleTTL: GRANT_IDLE_TTL,

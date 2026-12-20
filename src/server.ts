@@ -1,13 +1,10 @@
 /** The MCP server, built per request: Wilma data tools plus account, school search, login and logout. */
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { Sealer } from "./crypto.js";
-import { encryptionKey, vaultOf, type Env } from "./env.js";
-import { createSignInLink } from "./signin-link.js";
-import { LIMITS } from "./vault.js";
+import { vaultOf, type Env } from "./env.js";
 import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { searchTenants } from "./vendor/wilmai/tenant-search.js";
-import { errorAnswer, logout, withAccess } from "./wilma.js";
+import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
@@ -72,12 +69,7 @@ export function createServer(version: string, env: Env, origin: string): McpServ
       inputSchema: z.object({}),
       annotations: { title: "Log in to Wilma", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async () => {
-      const link = await createSignInLink(vaultOf(env), new Sealer(() => encryptionKey(env)), origin);
-      return textResult(
-        `Ask the user to open this sign-in page (valid ${LIMITS.signInMs / 60_000} minutes) and log in to Wilma there:\n${link}\nThen try again.`,
-      );
-    },
+    async () => signInAnswer(env, origin, "A sign-in page for Wilma.", false),
   );
 
   server.registerTool(
