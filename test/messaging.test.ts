@@ -107,6 +107,16 @@ describe("message recipients", () => {
     expect(keys).not.toContain("r_groupteachers=999");
   });
 
+  it("lists own teachers when Wilma offers no \"all own teachers\" recipient", async () => {
+    const { access } = setup();
+    const client = await access.client();
+    client.messages.recipients.mockResolvedValueOnce(RECIPIENTS.filter((x) => !x.composePath.includes("r_ownteachers")));
+    const data = JSON.parse(text(await messageRecipientsWith(access, { student: "Aino" })));
+    const keys = data.recipients.map((x: { to: string }) => x.to);
+    expect(keys).toContain("r_teacher=457");
+    expect(keys).not.toContain("r_teacher=900");
+  });
+
   it("finds the school's other groups by search", async () => {
     const { access } = setup();
     const data = JSON.parse(text(await messageRecipientsWith(access, { student: "Aino", search: "4A" })));
