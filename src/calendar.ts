@@ -1,18 +1,9 @@
 /**
- * The dates a family keeps in its calendar, from Wilma's own data only:
- * exams, school days without lessons or with a start or finish off the usual,
- * the time signed up for in an invitation, and an open invitation's sign-up
- * deadline. Trips, events and holidays the school announces in bulletins and
- * messages aren't here: the assistant reads those itself.
+ * The dates a family keeps in its calendar, from Wilma's own data only.
+ * Bulletins and messages aren't read here: the assistant reads those itself.
+ * Only invitations already read are opened, so nothing is marked read.
  *
- * Modelled on WilmAI Home's family calendar ("1. Wilma's own data" in
- * apps/home/src/data/calendar.ts) and its unusualDays
- * (apps/home/src/data/schedule.ts), MIT, Copyright (c) 2026 Wilm.ai.
- *
- * Wilma requests per child: one timetable read (the range plus two weeks
- * before it, for the usual times), the front page and exam calendar for
- * exams, the invitations list, and at most three invitations opened. Only
- * invitations already read are opened, so nothing is marked read.
+ * Adapted from WilmAI Home's family calendar (MIT, Copyright (c) 2026 Wilm.ai).
  */
 import type { Invitation, InvitationListing, ScheduleLesson, UpcomingExam, WilmaClient } from "@wilm-ai/wilma-client/core";
 import { awaitingAnswer, finnishDateString, finnishParts, slotState } from "@wilm-ai/wilma-client/core";
@@ -27,7 +18,7 @@ const DEFAULT_DAYS = 28;
 const OPEN_AT_MOST = 3;
 /** Older invitations aren't opened: their sign-up is long over. */
 const INVITATION_AGE_DAYS = 120;
-/** A start or finish this many minutes off the usual makes a day unusual (as in WilmAI Home). */
+/** A start or finish this many minutes off the usual makes a day unusual. */
 const OFF_BY_MINUTES = 30;
 
 export const calendarSchema = z.object({
@@ -138,13 +129,20 @@ export function unusualDays(lessons: ScheduleLesson[], days: string[]): Calendar
   return out;
 }
 
+/** "MA_91" and "MA_" are the same course. */
+const courseOf = (code: string | undefined) => (code ?? "").split("_")[0].trim().toUpperCase() || null;
+
 /** Exams in the range, at their own start time or their lesson's. */
 export function examEvents(exams: UpcomingExam[], lessons: ScheduleLesson[], range: Range): CalendarEvent[] {
   return exams
     .filter((e) => e.date >= range.from && e.date <= range.to)
     .map((e) => {
       const lesson = lessons.find(
-        (l) => l.date === e.date && (e.subjectCode ? l.subjectCode === e.subjectCode : l.subject === e.subject),
+        (l) =>
+          l.date === e.date &&
+          ((!!e.subjectCode && l.subjectCode === e.subjectCode) ||
+            (!!e.subject && l.subject === e.subject) ||
+            (courseOf(e.subjectCode) !== null && courseOf(e.subjectCode) === courseOf(l.subjectCode))),
       );
       const time = e.time ?? lesson?.start ?? undefined;
       return {
@@ -158,11 +156,22 @@ export function examEvents(exams: UpcomingExam[], lessons: ScheduleLesson[], ran
     });
 }
 
-/** "29.01.2027 13:00" or "29.1.2027", as Wilma's lists write a time. */
-export function parseWilmaMinute(text: string | null): { date: string; time?: string } | null {
-  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2})[:.](\d{2}))?$/.exec((text ?? "").trim());
+/**
+ * A time as Wilma's lists write it: "29.01.2027 13:00", "29.1.2027", or
+ * without the year ("14.10. klo 18:00"). A date without its year is the
+ * first one from a month before `near` (when the invitation was sent) on.
+ */
+export function parseWilmaMinute(text: string | null, near?: Date): { date: string; time?: string } | null {
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})?(?:\s+(?:klo\s+)?(\d{1,2})[:.](\d{2}))?$/.exec((text ?? "").trim());
   if (!m) return null;
-  const date = `${m[3]}-${two(Number(m[2]))}-${two(Number(m[1]))}`;
+  let year = Number(m[3]);
+  if (!m[3]) {
+    if (!near) return null;
+    const sent = wallClock(near).date;
+    year = Number(sent.slice(0, 4));
+    if (`${year}-${two(Number(m[2]))}-${two(Number(m[1]))}` < addDays(sent, -31)) year += 1;
+  }
+  const date = `${year}-${two(Number(m[2]))}-${two(Number(m[1]))}`;
   return m[4] ? { date, time: `${two(Number(m[4]))}:${m[5]}` } : { date };
 }
 
@@ -203,19 +212,28 @@ export function invitationEvents(listings: Listing[], opened: Map<number, Invita
       continue;
     }
     if (status === "Applied") {
-      const at = parseWilmaMinute(extra);
+      const at = parseWilmaMinute(extra, message.sentAt);
       if (at) out.push({ date: at.date, kind: "invitation", ...(at.time ? { time: at.time } : {}), ...base });
     }
   }
   return out.filter((e) => e.date >= range.from && e.date <= range.to);
 }
 
-/** Which invitations to open: not answered or closed by the list, recent, already read, at most three. */
+/** Invitations listed without being opened, at most this many. */
+const UNOPENED_AT_MOST = 10;
+
+/**
+ * Which invitations to open: not answered or closed by the list, recent,
+ * already read, at most three. The rest the list can't place, older ones
+ * and sign-ups without a readable time included, are named for the
+ * assistant to look at.
+ */
 function toOpen(listings: Listing[], now: Date): { open: Listing[]; unopened: Listing[] } {
   const since = now.getTime() - INVITATION_AGE_DAYS * 86_400_000;
-  const pending = listings.filter((l) => l.status !== "Applied" && l.status !== "ExpiredReg" && l.message.sentAt.getTime() >= since);
-  const open = pending.filter((l) => !l.message.unread).slice(0, OPEN_AT_MOST);
-  return { open, unopened: pending.filter((l) => !open.includes(l)) };
+  const pending = listings.filter((l) => l.status !== "Applied" && l.status !== "ExpiredReg");
+  const open = pending.filter((l) => !l.message.unread && l.message.sentAt.getTime() >= since).slice(0, OPEN_AT_MOST);
+  const unplaced = listings.filter((l) => l.status === "Applied" && !parseWilmaMinute(l.extra, l.message.sentAt));
+  return { open, unopened: [...pending.filter((l) => !open.includes(l)), ...unplaced] };
 }
 
 async function childCalendar(client: WilmaClient, range: Range, now: Date) {
@@ -239,7 +257,10 @@ async function childCalendar(client: WilmaClient, range: Range, now: Date) {
   );
   return {
     events,
-    ...(unopened.length ? { unopenedInvitations: unopened.map((l) => ({ messageId: l.message.wilmaId, subject: l.message.subject })) } : {}),
+    ...(unopened.length
+      ? { unopenedInvitations: unopened.slice(0, UNOPENED_AT_MOST).map((l) => ({ messageId: l.message.wilmaId, subject: l.message.subject })) }
+      : {}),
+    ...(unopened.length > UNOPENED_AT_MOST ? { moreUnopenedInvitations: unopened.length - UNOPENED_AT_MOST } : {}),
   };
 }
 

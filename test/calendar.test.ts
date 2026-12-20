@@ -102,6 +102,12 @@ describe("exams", () => {
     expect(examEvents([exam("2027-01-14")], lessons, range)[0]).toMatchObject({ time: "09:00", end: "09:00" });
   });
 
+  it("finds the lesson of an exam whose course code differs only after the underscore", () => {
+    const lessons = day("2027-01-14", "10:15", "13:00").map((l) => ({ ...l, subject: "Matikka", subjectCode: "MA_" }));
+    const coded = exam("2027-01-14", { subjectCode: "MA_91" });
+    expect(examEvents([coded], lessons, range)[0]).toMatchObject({ time: "10:15" });
+  });
+
   it("leaves out exams outside the range", () => {
     expect(examEvents([exam("2027-03-01")], [], range)).toEqual([]);
   });
@@ -119,6 +125,12 @@ describe("invitations", () => {
     expect(parseWilmaMinute("29.01.2027 13:00")).toEqual({ date: "2027-01-29", time: "13:00" });
     expect(parseWilmaMinute("1.2.2027")).toEqual({ date: "2027-02-01" });
     expect(parseWilmaMinute("ma 1.2.")).toBeNull();
+  });
+
+  it("gives a time without its year the year it falls in after the invitation was sent", () => {
+    expect(parseWilmaMinute("14.10. klo 18:00", finnishTime(2026, 10, 1, 12, 0))).toEqual({ date: "2026-10-14", time: "18:00" });
+    expect(parseWilmaMinute("12.1. klo 17:00", finnishTime(2026, 12, 10, 12, 0))).toEqual({ date: "2027-01-12", time: "17:00" });
+    expect(parseWilmaMinute("14.10. klo 18:00")).toBeNull();
   });
 
   it("puts the time the family signed up for on the calendar, from the list alone", () => {
@@ -210,12 +222,22 @@ describe("the calendar tool", () => {
     expect(data.students[0].unopenedInvitations).toEqual([
       { messageId: 1, subject: "Kutsu 1" },
       { messageId: 5, subject: "Kutsu 5" },
+      // A sign-up without a time the list gives can't be placed: named rather than left out.
+      { messageId: 6, subject: "Kutsu 6" },
     ]);
   });
 
-  it("doesn't open old invitations", async () => {
+  it("doesn't open old invitations, but still names them", async () => {
     const { access, client } = setup([listingOf(1, null, false, -200)]);
-    await calendarWith(access, {}, now);
+    const data = JSON.parse(text(await calendarWith(access, {}, now)));
     expect(client.messages.get).not.toHaveBeenCalled();
+    expect(data.students[0].unopenedInvitations).toEqual([{ messageId: 1, subject: "Kutsu 1" }]);
+  });
+
+  it("names at most ten invitations it didn't open", async () => {
+    const { access } = setup(Array.from({ length: 13 }, (_, i) => listingOf(i + 1, null, true)));
+    const data = JSON.parse(text(await calendarWith(access, {}, now)));
+    expect(data.students[0].unopenedInvitations).toHaveLength(10);
+    expect(data.students[0].moreUnopenedInvitations).toBe(3);
   });
 });
