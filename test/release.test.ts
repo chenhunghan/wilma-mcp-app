@@ -61,6 +61,44 @@ describe("release-please", () => {
       "npm publish ./wilma-mcp-app-*.tgz --access public",
     ]);
   });
+
+  it.skipIf(!existsSync(workflow))("tells the MCP registry about a release, and runs nothing there but its tool", () => {
+    const { registry } = jobs();
+    expect(registry).toContain("needs: [release-please, npm]");
+    expect(registry).toContain(`\n    if: ${upstream} && needs.release-please.outputs.release_created == 'true'\n`);
+    expect(registry).toContain("ref: ${{ needs.release-please.outputs.tag_name }}\n");
+    expect(registry).toContain("permissions:\n      contents: read\n      id-token: write\n    steps:");
+    expect(registry).toMatch(/\b[0-9a-f]{64} .*sha256sum --check/);
+    expect(registry).not.toMatch(/secrets\.|\bnpx\b|\bnpm (ci|install|run|publish)/);
+  });
+});
+
+describe("server.json, for the MCP registry", () => {
+  const server = JSON.parse(read("server.json"));
+  const config = JSON.parse(read("release-please-config.json"));
+  const pkg = JSON.parse(read("package.json"));
+
+  it("names the npm package, which names it back", () => {
+    expect(server.name).toBe(`io.github.chenhunghan/${pkg.name}`);
+    expect(pkg.mcpName).toBe(server.name);
+    expect(server.packages).toEqual([
+      { registryType: "npm", identifier: pkg.name, version: pkg.version, transport: { type: "stdio" } },
+    ]);
+  });
+
+  it("gets every release's version", () => {
+    expect(server.version).toBe(pkg.version);
+    expect(config.packages["."]["extra-files"]).toEqual(
+      ["$.version", "$.packages[0].version"].map((jsonpath) => ({ type: "json", path: "server.json", jsonpath })),
+    );
+  });
+
+  // An address would look like a server that anyone can connect to
+  it("says that it's unofficial and run by each person, and gives no address", () => {
+    expect(server.description).toMatch(/^Unofficial: .*You run it yourself\.$/);
+    expect(server.description.length).toBeLessThanOrEqual(100);
+    expect(server.remotes).toBeUndefined();
+  });
 });
 
 describe("the command for people's own computers", () => {

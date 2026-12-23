@@ -1,8 +1,10 @@
-# wilma-mcp-app
+# wilma-mcp-app: an MCP server for Wilma, the Finnish school system
 
-Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also answer teachers, write to them, book a time for a parents' evening and report a sick day, each after you say yes. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login. It can also run [on your own computer](#on-your-own-computer) instead, for the assistants you use there.
+Ask your AI assistant about school. wilma-mcp-app is a free MCP server that connects **Claude, ChatGPT and Muse** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also answer teachers, write to them, book a time for a parents' evening and report a sick day, each after you say yes. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login. It can also run [on your own computer](#on-your-own-computer) instead, for the assistants you use there.
 
 > Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
+
+**Suomeksi:** Kysy läksyistä, kokeista, lukujärjestyksestä ja Wilma-viesteistä tekoälyavustajaltasi, kuten ChatGPT:ltä tai Claudelta. Palvelin on maksuton, ja otat sen itse käyttöön omalla Cloudflare-tililläsi tai tietokoneellasi. Epävirallinen: se ei ole Visman tekemä eikä hyväksymä. Ohjeet ovat englanniksi.
 
 ## What you need
 
@@ -88,6 +90,12 @@ Every change is tested on Linux, and it has been tried on macOS. It should work 
 Your server has a Settings page at `/settings`, behind your PIN. There you can see and disconnect your assistants, log in to another Wilma account, log out of Wilma, and delete the saved Wilma login. Your assistant can give you its address.
 
 ## FAQ
+
+**Is there an MCP server for Wilma?** Yes, this is one. It's built on [WilmAI](https://github.com/aikarjal/wilmai), which has its own for your computer. This one can also run on Cloudflare, so it works on the web and on your phone too.
+
+**How do I ask ChatGPT or Claude about Wilma?** Deploy your server, connect your assistant, and ask in your own words: *"What homework is there for tomorrow?"*, *"When is the next maths exam?"*, *"Is there anything new from the teacher?"*
+
+**What does it cost?** The server is free and open source, and Cloudflare's free plan is enough. Whether your assistant's plan lets you add your own MCP server is up to the company behind it.
 
 **I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages. On your own computer, run `npx wilma-mcp-app reset` instead, and log in to Wilma again.
 
