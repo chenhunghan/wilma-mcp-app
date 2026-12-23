@@ -15,7 +15,7 @@ import {
 import { countCookies, readCookie, setCookie } from "./cookies.js";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, pinIsDigits, vaultOf, type Env } from "./env.js";
-import { TICK, ask, escapeHtml, field, page, pick, pinField } from "./html.js";
+import { TICK, ask, escapeHtml, field, page, pick, pinField, takesLong } from "./html.js";
 import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
@@ -385,6 +385,9 @@ function backTo(tx: SignInTransaction): string {
   return tx.client?.assistant ?? (tx.client?.ownComputer ? "your app" : tx.client?.host) ?? "your assistant";
 }
 
+/** On each button that logs in to Wilma */
+const LOGS_IN = takesLong("Logging in…", "Still logging in. It's taking longer than usual.");
+
 const safe = (env: Env) =>
   `${env.LOCAL ? "It stays on this computer" : "It's kept locked on your own server"}, and goes only to your school's Wilma. It's needed to log in for you.`;
 
@@ -435,14 +438,14 @@ ${form(`${fields}<div class="end"><button class="go">Allow</button>${forgot || `
         "Log in to Wilma again",
         `<p>${escapeHtml(tx.school!.name)}</p>
 ${form(`${at}<div class="fields">${field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: "readonly" })}${password}</div>
-<div class="end"><button class="go">Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}`,
+<div class="end"><button class="go"${LOGS_IN}>Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}`,
       );
     }
     const username = field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: `autocapitalize="none" spellcheck="false"` });
     return show(
       "Log in to Wilma",
       `<p>${escapeHtml(tx.school!.name)}</p>
-${form(`${at}<div class="fields">${username}${password}</div><div class="end"><button class="go">Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}
+${form(`${at}<div class="fields">${username}${password}</div><div class="end"><button class="go"${LOGS_IN}>Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}
 ${form(`<button class="quiet" name="other" value="yes">Another school</button>`)}`,
     );
   }
@@ -451,7 +454,7 @@ ${form(`<button class="quiet" name="other" value="yes">Another school</button>`)
     "Enter the code from your phone",
     `<p>Your authenticator app shows it.</p>
 ${form(`<div class="fields">${field({ name: "code", label: "6 digits", autocomplete: "one-time-code", wrong, optional: true, attributes: `inputmode="numeric"` })}</div>
-<div class="end"><button class="go">Next</button>${ask(
+<div class="end"><button class="go"${LOGS_IN}>Next</button>${ask(
       "Don't want to be asked again?",
       "Type the setup key instead: the letters and digits you got when you added Wilma to your authenticator app. Your server then makes the codes itself, and keeps the key locked like your password.",
       // Not a password field: password managers would fill in the Wilma password, or save the key in its place

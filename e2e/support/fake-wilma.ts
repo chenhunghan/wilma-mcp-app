@@ -20,6 +20,8 @@ export class FakeWilma {
   /** Every request the server made, for assertions */
   readonly requests: { method: string; host: string; path: string; headers: Record<string, string> }[] = [];
   readonly school = new FakeSchool();
+  /** Set: each answer waits for it */
+  held?: Promise<void>;
   /** Logins Wilma accepted: the password step and, for two-step accounts, the code */
   readonly accepted: { username: string; password: string; otp?: string }[] = [];
   private tokens = new Set<string>();
@@ -42,6 +44,7 @@ export class FakeWilma {
   readonly fetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search, headers: Object.fromEntries(request.headers) });
+    await this.held;
     if (url.host === FILES_HOST) return FakeSchool.files(request);
     if (url.host !== WILMA_HOST) return new Response("Not the fake Wilma", { status: 502 });
     const route = `${request.method} ${url.pathname}`;

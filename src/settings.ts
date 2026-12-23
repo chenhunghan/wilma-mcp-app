@@ -9,7 +9,7 @@ import { readCookie, setCookie } from "./cookies.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, ownerPin, vaultOf, type Env } from "./env.js";
 import { assistantAt } from "./assistants.js";
-import { TICK, ask, escapeHtml, page, pick, pinField, type PageOptions } from "./html.js";
+import { TICK, ask, escapeHtml, page, pick, pinField, takesLong, type PageOptions } from "./html.js";
 import { DISCLAIMER } from "./landing.js";
 import { clientKey, forgotPin, pinError, signInAgain } from "./signin.js";
 import { pinFingerprint, type PinResult } from "./vault.js";
@@ -130,8 +130,12 @@ async function isOpen(request: Request, env: Env, sealer: Sealer, epoch: number,
 /** The Origin check needs the referrer policy: with the default, browsers post "null". */
 const settingsPage = (o: PageOptions) => page({ referrerPolicy: "same-origin", ...o });
 
-const button = (action: string, label: string, cls: "go" | "quiet", hidden = "") =>
-  `<form method="post" action="/settings"><input type="hidden" name="action" value="${action}">${hidden}<button class="${cls}">${label}</button></form>`;
+const button = (action: string, label: string, cls: "go" | "quiet", hidden = "", busy = "") =>
+  `<form method="post" action="/settings"><input type="hidden" name="action" value="${action}">${hidden}<button class="${cls}"${busy}>${label}</button></form>`;
+
+/** Both end the session in Wilma first */
+const LOGS_OUT = takesLong("Logging out…", "Still logging out. It's taking longer than usual.");
+const DELETES = takesLong("Deleting…", "Still deleting. It's taking longer than usual.");
 
 /** `refused`: why the PIN wasn't taken. Then the way to a new one is there, also while every PIN is refused. */
 function pinPage(env: Env, error?: string, refused?: Exclude<PinResult, { ok: true }>["reason"]): Response {
@@ -154,7 +158,7 @@ function show(request: Request, env: Env, version: string): Promise<Response> {
       return Promise.resolve(
         settingsPage({
           title: "Delete your Wilma login?",
-          body: `<p>Your assistants can't read Wilma until you log in again.</p><div class="end">${button("forget", "Delete", "go")}<a class="quiet" href="/settings?show=login">Keep it</a></div>`,
+          body: `<p>Your assistants can't read Wilma until you log in again.</p><div class="end">${button("forget", "Delete", "go", "", DELETES)}<a class="quiet" href="/settings?show=login">Keep it</a></div>`,
         }),
       );
     case "assistants":
@@ -191,14 +195,14 @@ async function login(env: Env, error?: string): Promise<Response> {
       }${back}</div>`,
     });
   }
-  const line = (action: string, label: string, small: string) =>
-    `<form method="post" action="/settings">${pick(label, small, { name: "action", value: action })}</form>`;
+  const line = (action: string, label: string, small: string, attributes = "") =>
+    `<form method="post" action="/settings">${pick(label, small, { name: "action", value: action, attributes })}</form>`;
   return settingsPage({
     title: "Your Wilma login",
     error,
     status: error ? 400 : 200,
     body: `<p>${escapeHtml(info.username)}, ${escapeHtml(info.label ?? info.baseUrl)}</p>
-<div class="fields">${line("login", "Log in again", "New password or another account")}${line("logout", "Log out for now", "To use Wilma in the browser")}${pick("Delete it", undefined, { href: "/settings?show=delete" })}</div>
+<div class="fields">${line("login", "Log in again", "New password or another account")}${line("logout", "Log out for now", "To use Wilma in the browser", LOGS_OUT)}${pick("Delete it", undefined, { href: "/settings?show=delete" })}</div>
 <div class="end">${back}</div>`,
   });
 }

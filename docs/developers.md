@@ -111,6 +111,7 @@ The pages are for parents who don't know what a server is. `src/html.ts` has the
 - One question per page, few words, one main button, no technical words.
 - Usable with a screen reader, a keyboard, large text and dark mode (WCAG 2.2 AA).
 - Password managers can fill in and save the PIN and the Wilma login. All Workers of one Cloudflare account are one site to them, so a hidden user name says "PIN for Wilma". A form with a password has one button, because some managers press it by themselves.
+- A pressed button says that its answer is on its way, and a second press sends nothing (`BUSY_SCRIPT` in `src/html.ts`, on every page with a form, allowed by the hash beside it; `e2e/busy.e2e.ts`). A button that waits for Wilma has words of its own: `takesLong`. It's only for the eyes: every form also works without the script, and the server handles two presses by itself.
 
 `PAGES_OUT=pages.jsonl npx vitest run test/pages.test.ts` saves every page, to look at them together.
 
