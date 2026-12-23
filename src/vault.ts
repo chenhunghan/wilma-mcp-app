@@ -73,6 +73,10 @@ export interface SignInTransaction {
   renews?: boolean;
 }
 
+/** Where a sign-in is: a request may take long, and another one may move it on meanwhile. */
+export type SignInStep = Pick<SignInTransaction, "stage" | "school">;
+export const sameStep = (a: SignInStep, b: SignInStep): boolean => a.stage === b.stage && a.school?.url === b.school?.url;
+
 export const LIMITS = {
   /** Wrong PINs from one client (IP) before it's locked out */
   maxFailures: 5,
@@ -475,15 +479,15 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it's still at the stage the
-   * request loaded: a slow request must not bring a finished sign-in back, nor
-   * undo a step made meanwhile. Each step renews the sign-in's 15 minutes,
+   * A later step of a sign-in, saved only while it's still at the stage and
+   * school the request loaded: a slow request must not bring a finished sign-in
+   * back, nor undo a step made meanwhile, such as picking another school. Each step renews the sign-in's 15 minutes,
    * also when they ran out while the request was under way.
    */
-  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInTransaction["stage"]): Promise<boolean> {
+  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInStep): Promise<boolean> {
     return this.serial(async () => {
       const saved = await this.getExpiring<SignInTransaction>(`tx:${id}`, true);
-      if (saved?.stage !== loaded) return false;
+      if (!saved || !sameStep(saved, loaded)) return false;
       await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
       return true;
     });

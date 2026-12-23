@@ -296,6 +296,28 @@ describe("a sign-in that moved on while Wilma answered", () => {
     expect(vi.mocked(tryLogin).mock.lastCall![1]).toMatchObject({ baseUrl: ESPOO });
   });
 
+  it.each([
+    ["asks for the code", () => CODE_NEEDED],
+    ["refuses the password", wrongPassword],
+  ])("keeps the school picked meanwhile when the one before %s late", async (_, answer) => {
+    const { env, vault } = setup();
+    const page = await atWilmaStep(env);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const wilma = holdLogin();
+    const late = send(WILMA);
+    await wilma.arrived;
+    await send({ other: "yes" });
+    await send({ school: "Espoon kaupunki" });
+    wilma.answer(answer());
+    // It shows Espoo's login, without an error about Helsinki's
+    const shown = await late;
+    expect(shown.status).toBe(200);
+    expect(await shown.text()).toContain(`name="at" value="${ESPOO}"`);
+    const saved = await vault.getSignIn(page.tx);
+    expect(saved).toMatchObject({ stage: "wilma", school: { url: ESPOO } });
+    expect(saved).not.toHaveProperty("password");
+  });
+
   it("goes back to the search from the login, but not from the code step", async () => {
     const { env, vault } = setup();
     const page = await atWilmaStep(env);
@@ -318,7 +340,7 @@ describe("a sign-in that moved on while Wilma answered", () => {
       { url: HELSINKI, name: "Helsingin kaupunki" },
       { url: ESPOO, name: "Espoon kaupunki" },
     ];
-    await vault.updateSignIn(page.tx, { ...(await vault.getSignIn(page.tx))!, choices }, "school");
+    await vault.updateSignIn(page.tx, { ...(await vault.getSignIn(page.tx))!, choices }, { stage: "school" });
     expect(await (await send({ choice: "https://evil.example" })).text()).toContain("Which one is it?");
     expect(await (await send({ choice: ESPOO })).text()).toContain(`name="at" value="${ESPOO}"`);
     expect(tryLogin).not.toHaveBeenCalled();

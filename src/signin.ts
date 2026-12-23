@@ -20,7 +20,7 @@ import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
 import { outsideFinland } from "./transport.js";
-import { LIMITS, type PinResult, type SignInTransaction } from "./vault.js";
+import { LIMITS, sameStep, type PinResult, type SignInStep, type SignInTransaction } from "./vault.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { tryLogin } from "./wilma.js";
 
@@ -125,13 +125,13 @@ async function showStep(
   env: Env,
   id: string,
   tx: SignInTransaction,
-  loaded: SignInTransaction["stage"],
+  loaded: SignInStep,
   error?: Problem,
 ): Promise<Response> {
   const vault = vaultOf(env);
   if (await vault.updateSignIn(id, tx, loaded)) return render(env, id, tx, error);
   const current = await vault.getSignIn(id);
-  return current ? render(env, id, current, current.stage === tx.stage ? error : undefined) : endedPage(tx);
+  return current ? render(env, id, current, sameStep(current, tx) ? error : undefined) : endedPage(tx);
 }
 
 async function signInStep(
@@ -145,7 +145,7 @@ async function signInStep(
   // Another tab or an earlier click used the link. That click may still be
   // saving this sign-in's login, so the sign-in is left to it.
   if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage();
-  const loaded = tx.stage;
+  const loaded: SignInStep = { stage: tx.stage, school: tx.school };
   // "Another school", or none of the ones found: back to the search
   if (form.has("other") && (tx.stage === "school" || tx.stage === "wilma") && !tx.renews) {
     tx.stage = "school";
@@ -222,7 +222,7 @@ async function attemptLogin(
   env: Env,
   id: string,
   tx: SignInTransaction,
-  loaded: SignInTransaction["stage"],
+  loaded: SignInStep,
   password: string,
   setupKey?: string,
   code?: string,
