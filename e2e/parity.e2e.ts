@@ -136,6 +136,7 @@ test("the local command and the deployed server answer the same", async ({ page,
     return there;
   };
 
+  expect(await compare("protocol", async (s) => s.client.getNegotiatedProtocolVersion())).toBe("2026-07-28");
   await compare("name and version", async (s) => s.client.getServerVersion());
   await compare("instructions", async (s) => s.client.getInstructions());
   await compare("capabilities", async (s) => s.client.getServerCapabilities());
@@ -144,6 +145,11 @@ test("the local command and the deployed server answer the same", async ({ page,
 
   // Before anyone has logged in to Wilma
   for (const call of [["wilma_account"], ["wilma_summary"], ["wilma_logout"]] as Call[]) await compare(`${call[0]} before the login`, (s) => answer(s, call));
+
+  // An assistant that only knows the old protocol
+  const older: Side = { ...deployed, client: await connectClient(worker, access_token, "legacy") };
+  expect(older.client.getNegotiatedProtocolVersion()).toBe("2025-11-25");
+  expect(await answer(older, ["wilma_account"])).toHaveProperty("content", ((await answer(deployed, ["wilma_account"])) as { content: unknown }).content);
 
   // The deployed server's owner has a PIN from the start; the local one chooses it here
   await logIn(page, deployed, async () => undefined);

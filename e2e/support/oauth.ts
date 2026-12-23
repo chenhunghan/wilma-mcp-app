@@ -55,9 +55,9 @@ export async function exchangeCode(
   return (await res.json()) as { access_token: string; token_type: string; refresh_token?: string };
 }
 
-/** An assistant connected over /mcp with the access token */
-export async function connectClient(worker: URL, accessToken: string): Promise<Client> {
-  const client = new Client({ name: "e2e", version: "1" });
+/** An assistant connected over /mcp with the access token, in the newest protocol both know, or in the old one */
+export async function connectClient(worker: URL, accessToken: string, mode: "auto" | "legacy" = "auto"): Promise<Client> {
+  const client = new Client({ name: "e2e", version: "1" }, { versionNegotiation: { mode } });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("/mcp", worker), {
       requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
