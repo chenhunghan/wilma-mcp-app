@@ -1,6 +1,6 @@
 # wilma-mcp-app
 
-Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also answer teachers, write to them, book a time for a parents' evening and report a sick day, each after you say yes. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login.
+Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and Claude** to Wilma, the Finnish school system, so you can ask *"What do the kids have at school tomorrow?"* and get lessons, homework, exams, grades, messages and news for every child, plus a calendar of exams, days off the usual hours and booked times. It can also answer teachers, write to them, book a time for a parents' evening and report a sick day, each after you say yes. It runs as your own small server in your own free Cloudflare account. You set it up once with a button, and every assistant you connect shares one Wilma login. It can also run [on your own computer](#on-your-own-computer) instead, for the assistants you use there.
 
 > Independent open-source project, not affiliated with Visma or the official Wilma service. Built on [WilmAI](https://github.com/aikarjal/wilmai) and [`@wilm-ai/wilma-client`](https://www.npmjs.com/package/@wilm-ai/wilma-client) (MIT).
 
@@ -50,13 +50,44 @@ Until you do, your assistant reminds you once with a short link on your own serv
 
 From then on your copy checks for a new release every day, and Cloudflare redeploys your server. (Turned on in version 0.4.0 or earlier? Then it checks on Mondays; [SECURITY.md](SECURITY.md) says how to change that.) Your PIN, your saved Wilma login and your connected assistants stay as they are. To update right away: GitHub → your copy → *Actions* → **Update wilma-mcp-app** → *Run workflow*.
 
+## On your own computer
+
+You can run wilma-mcp-app on your own computer instead of Cloudflare. This suits assistants that run on that computer, such as Claude Desktop, Claude Code and Codex. It has the same tools and gives the same answers. You need [Node.js](https://nodejs.org) 22.13 or newer, and no Cloudflare or GitHub account.
+
+1. Add it to your assistant:
+   - **Claude Desktop:** go to *Settings → Developer → Edit Config*, add this to the file, and start Claude again:
+
+     ```json
+     {
+       "mcpServers": {
+         "wilma": { "command": "npx", "args": ["-y", "wilma-mcp-app"] }
+       }
+     }
+     ```
+   - **Claude Code:** run `claude mcp add --scope user wilma -- npx -y wilma-mcp-app`
+   - **Codex:** run `codex mcp add wilma -- npx -y wilma-mcp-app`
+   - **Any other app:** add an MCP server that runs the command `npx -y wilma-mcp-app`.
+2. Run `npx wilma-mcp-app setup` in a terminal, or ask your assistant to log in to Wilma. A page opens in your browser. Choose a PIN there, at least 4 characters, and log in to Wilma.
+
+What differs from the Cloudflare version:
+
+- **It works while your computer is on and awake,** and only for assistants on that computer. Muse, and ChatGPT and Claude in the browser or on your phone, need the Cloudflare version.
+- **Its pages open only on that computer.** Open a sign-in link there, not on your phone. Your assistant can give you the address of Settings.
+- **Your Wilma login is stored on your computer,** in the folder `.wilma-mcp-app` in your home folder. Anyone who can use your account on the computer can use it.
+- **`npx wilma-mcp-app reset` deletes the PIN and the Wilma login.** Use it if you forget the PIN, then log in to Wilma again. Use it also before you stop using wilma-mcp-app.
+- **It updates itself.** `npx` gets the newest version when your assistant starts it. The new version takes over once every assistant that uses wilma-mcp-app has been closed.
+- **It reaches Wilma from your own network.** Some cities' Wilmas refuse connections from outside Finland, so it may not work there while you travel or use a VPN.
+- **Use one of the two versions, not both.** Wilma allows one session per account, so two copies would keep ending each other's session. We expect each to log in again by itself, but if Wilma asks you for a two-step code, it would ask again after every switch. We haven't tried this.
+
+Every change is tested on Linux, and it has been tried on macOS. It should work on Windows, but nobody has tried it there yet.
+
 ## Settings
 
 Your server has a Settings page at `/settings`, behind your PIN. There you can see and disconnect connected assistants, log out of Wilma, and forget the saved Wilma login. Your assistant can give you its address.
 
 ## FAQ
 
-**I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages.
+**I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages. On your own computer, run `npx wilma-mcp-app reset` instead, and log in to Wilma again.
 
 **My Wilma password changed, or Wilma asks for a two-step code.** Your assistant gives you a one-time sign-in link. Open it and log in on your server's page. The link works for 15 minutes. You never need to reconnect the assistant.
 
@@ -75,6 +106,8 @@ Apps ask you before each one, and your server sends each once, never again on it
 **Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 
 ## Privacy
+
+This is about the Cloudflare version. [SECURITY.md](SECURITY.md#on-your-own-computer) says how your own computer differs.
 
 - The Wilma password, the authenticator key and the session are sealed with AES-GCM in a Durable Object in **your** Cloudflare account. The password goes only to your school's Wilma: the sign-in page accepts only `*.inschool.fi` addresses, where every listed Wilma is.
 - With a saved authenticator key, the server holds both of your Wilma factors. Whoever controls your Cloudflare account or this Worker's code could log in as you. The generated encryption key sits in the same account, so it only protects against a leak of the stored data alone. Saving the key is optional: without it, you get a sign-in link whenever Wilma asks for a code.

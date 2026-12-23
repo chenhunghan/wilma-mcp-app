@@ -1,4 +1,4 @@
-// One sign-in on /authorize (src/authorize.ts signInStep, showStep and finish,
+// One sign-in on /authorize (src/signin.ts signInStep, showStep and finish,
 // src/vault.ts updateSignIn and deleteSignIn): three requests for the same
 // sign-in, each loading it, then writing its step back or finishing.
 // Finishing deletes the sign-in, and only the request whose delete removed

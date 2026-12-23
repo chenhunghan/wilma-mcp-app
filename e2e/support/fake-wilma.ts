@@ -1,9 +1,11 @@
 /**
- * A fake Wilma for the Worker's outbound fetch (Miniflare's outboundService).
- * It answers what @wilm-ai/wilma-client/core asks for at login, in the same
- * shapes: the login page's hidden fields, GET /token, POST /login, the
- * two-step page and its OTP check, and the roles API for session checks.
+ * A fake Wilma for the server's outbound requests (Miniflare's
+ * outboundService, or ./fake-internet.ts for the local command). It answers
+ * what @wilm-ai/wilma-client/core asks for at login, in the same shapes: the
+ * login page's hidden fields, GET /token, POST /login, the two-step page and
+ * its OTP check. The school's own pages are in ./fake-school.ts.
  */
+import { FILES_HOST, FakeSchool } from "./fake-school.js";
 
 export interface FakeAccount {
   username: string;
@@ -15,8 +17,9 @@ export interface FakeAccount {
 export const WILMA_HOST = "helsinki.inschool.fi";
 
 export class FakeWilma {
-  /** Every request the Worker made, method and path, for assertions */
-  readonly requests: { method: string; host: string; path: string }[] = [];
+  /** Every request the server made, for assertions */
+  readonly requests: { method: string; host: string; path: string; headers: Record<string, string> }[] = [];
+  readonly school = new FakeSchool();
   /** Logins Wilma accepted: the password step and, for two-step accounts, the code */
   readonly accepted: { username: string; password: string; otp?: string }[] = [];
   private tokens = new Set<string>();
@@ -26,14 +29,20 @@ export class FakeWilma {
 
   constructor(private accounts: FakeAccount[]) {}
 
-  /** Requests to anything other than this Wilma */
+  /** Requests to anything other than this Wilma and the site its bulletins link to */
   get strayRequests() {
-    return this.requests.filter((r) => r.host !== WILMA_HOST);
+    return this.requests.filter((r) => r.host !== WILMA_HOST && r.host !== FILES_HOST);
+  }
+
+  /** Ends every session, as Wilma does when the account logs in somewhere else */
+  endSessions(): void {
+    this.sessions.clear();
   }
 
   readonly fetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search });
+    this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search, headers: Object.fromEntries(request.headers) });
+    if (url.host === FILES_HOST) return FakeSchool.files(request);
     if (url.host !== WILMA_HOST) return new Response("Not the fake Wilma", { status: 502 });
     const route = `${request.method} ${url.pathname}`;
     const session = this.session(request);
@@ -91,16 +100,15 @@ export class FakeWilma {
         return Response.json({ statusCode: 200, payload: { success: true } });
       }
 
-      case "GET /":
-        if (session?.state !== "active") return redirect("/login");
-        return html(`<form id="logout-form" action="/logout" method="post"><input type="hidden" name="formkey" value="logout-key"></form>`);
-
-      case "GET /api/v1/accounts/me/roles":
-        if (session?.state !== "active") return Response.json({ statusCode: 401 }, { status: 401 });
-        return Response.json({ statusCode: 200, payload: [{ name: session.username, type: "guardian", primaryUsrId: 1 }] });
+      case "POST /logout":
+        for (const [sid, s] of this.sessions) if (s === session) this.sessions.delete(sid);
+        return redirect("/login");
 
       default:
-        return new Response("Not found", { status: 404 });
+        if (session?.state !== "active") {
+          return url.pathname.startsWith("/api/") ? Response.json({ statusCode: 401 }, { status: 401 }) : redirect("/login");
+        }
+        return (await this.school.page(request)) ?? new Response("Not found", { status: 404 });
     }
   };
 

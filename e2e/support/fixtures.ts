@@ -1,13 +1,15 @@
 /**
  * Each test gets its own Worker (fresh storage), fake Wilma and fake chat
  * app, and browser contexts that record CSP violations and console errors.
- * A test fails when a browser context reported any, or when the Worker
+ * `local` is the command on the owner's own computer, with a fake Wilma of its
+ * own. A test fails when a browser context reported any, or when a server
  * fetched anything but the fake Wilma.
  */
 import { test as base, expect, type BrowserContext } from "@playwright/test";
 import { startFakeClient, type FakeClient } from "./fake-client.js";
 import { FakeWilma, type FakeAccount } from "./fake-wilma.js";
 import { watchBrowser } from "./browser.js";
+import { startLocal } from "./local.js";
 import { startWorker } from "./worker.js";
 
 export const PARENT: FakeAccount = { username: "parent@example.fi", password: "correct horse" };
@@ -15,10 +17,13 @@ export const TWO_STEP_PARENT: FakeAccount = { username: "careful@example.fi", pa
 
 type Reports = Awaited<ReturnType<typeof watchBrowser>>;
 
+type Local = Awaited<ReturnType<typeof startLocal>> & { wilma: FakeWilma };
+
 interface Fixtures {
   wilma: FakeWilma;
   worker: URL;
   chatApp: FakeClient;
+  local: Local;
   /** The default context's reports */
   browserReports: Reports;
   /** Another browser (no cookies), watched like the first */
@@ -40,6 +45,13 @@ export const test = base.extend<Fixtures>({
     const worker = await startWorker(wilma.fetch);
     await use(worker.url);
     await worker.dispose();
+  },
+  local: async ({}, use) => {
+    const wilma = new FakeWilma([PARENT, TWO_STEP_PARENT]);
+    const local = await startLocal(wilma.fetch);
+    await use({ ...local, wilma });
+    await local.dispose();
+    expect(wilma.strayRequests, "requests of the local command that didn't go to the fake Wilma").toEqual([]);
   },
   chatApp: async ({}, use) => {
     const client = await startFakeClient();

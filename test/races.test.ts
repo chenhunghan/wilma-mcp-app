@@ -6,9 +6,10 @@
  */
 import { AuthenticationError } from "@wilm-ai/wilma-client/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleAuthorize, handleSignInLink } from "../src/authorize.js";
+import { handleAuthorize } from "../src/authorize.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
+import { handleSignInLink } from "../src/signin.js";
 import { createSignInLink } from "../src/signin-link.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
 import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";
@@ -233,7 +234,13 @@ describe("a sign-in that moved on while Wilma answered", () => {
     const { env, vault } = setup();
     const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
     const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
-    const [, late] = await Promise.all([send({ pin: PIN }), send({ pin: "0000" })]);
+    const check = vault.checkPin.bind(vault);
+    vi.spyOn(vault, "checkPin").mockImplementation(async (pin, client) => {
+      // Sent and answered while the wrong one, loaded at the PIN step, waits for its check
+      if (pin !== PIN) await send({ pin: PIN });
+      return check(pin, client);
+    });
+    const late = await send({ pin: "0000" });
     expect((await vault.getSignIn(page.tx))?.stage).toBe("wilma");
     expect(await late.text()).toContain('name="password"');
   });

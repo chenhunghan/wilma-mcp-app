@@ -1,18 +1,19 @@
 /**
  * `/settings`: the owner's page, behind the PIN. Shows the saved Wilma login
- * and the connected apps; disconnects an app, logs out of Wilma, or forgets
- * the login. After the PIN, a signed cookie keeps the page open for 15
+ * and (on Cloudflare) the connected apps; disconnects an app, logs out of
+ * Wilma, or forgets the login. After the PIN, a signed cookie keeps the page open for 15
  * minutes; it's SameSite=Strict and every change is a same-origin POST, so
  * another site can't press the buttons.
  */
+import { readCookie, setCookie } from "./cookies.js";
 import { Sealer } from "./crypto.js";
 import { encryptionKey, ownerPin, vaultOf, type Env } from "./env.js";
 import { escapeHtml, page } from "./html.js";
-import { clientKey, pinError } from "./authorize.js";
+import { clientKey, pinError, pinHint } from "./signin.js";
 import { pinFingerprint } from "./vault.js";
 import { logout } from "./wilma.js";
 
-const COOKIE = "__Host-wmsettings";
+const COOKIE = "wmsettings";
 const OPEN_MS = 15 * 60_000;
 
 export interface SettingsDeps {
@@ -26,8 +27,8 @@ export async function handleSettings(request: Request, env: Env, version: string
   // The PIN in env is the current one as soon as it changes; the vault learns it only at its next PIN check
   const pin = ownerPin(env);
   const pinMark = pin ? await pinFingerprint(sealer, pin) : null;
-  const open = pinMark !== null && (await isOpen(request, sealer, await vault.settingsEpoch(), pinMark));
-  if (request.method !== "POST") return open ? settingsPage(env, version) : pinPage();
+  const open = pinMark !== null && (await isOpen(request, env, sealer, await vault.settingsEpoch(), pinMark));
+  if (request.method !== "POST") return open ? settingsPage(env, version) : pinPage(env);
 
   if (!sameOrigin(request, origin)) return message("This change didn't come from this page. Open Settings again.", 403);
   const form = await request.formData().catch(() => null);
@@ -36,22 +37,22 @@ export async function handleSettings(request: Request, env: Env, version: string
 
   if (action === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
-    if (!check.ok) return pinPage(pinError(check));
+    if (!check.ok) return pinPage(env, pinError(env, check));
     const res = await settingsPage(env, version);
     const token = await sealer.sign(JSON.stringify({ t: "settings", e: await vault.settingsEpoch(), p: pinMark, exp: Date.now() + OPEN_MS }));
-    res.headers.append("Set-Cookie", `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${OPEN_MS / 1000}`);
+    res.headers.append("Set-Cookie", setCookie(env, COOKIE, token, OPEN_MS / 1000));
     return res;
   }
-  if (!open) return pinPage("Settings are closed (they close 15 minutes after the PIN). Enter your PIN again.");
+  if (!open) return pinPage(env, "Settings are closed (they close 15 minutes after the PIN). Enter your PIN again.");
 
   if (action === "lock") {
     // Closes every open Settings page, not just this browser's
     await vault.bumpSettingsEpoch();
-    const res = pinPage();
-    res.headers.append("Set-Cookie", `${COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0`);
+    const res = pinPage(env);
+    res.headers.append("Set-Cookie", setCookie(env, COOKIE, "", 0));
     return res;
   }
-  if (action === "disconnect") {
+  if (action === "disconnect" && !env.LOCAL) {
     const grant = String(form.get("grant") ?? "");
     if (!/^[\w-]{1,128}$/.test(grant)) return settingsPage(env, version, undefined, "No such app.");
     await disconnect(env, grant, deps.wait);
@@ -74,7 +75,7 @@ export async function handleSettings(request: Request, env: Env, version: string
  * Browsers send Origin on a POST; a different or "null" one is another site's
  * form. Without Origin, only a browser's own word that it's same-origin.
  */
-function sameOrigin(request: Request, origin: string): boolean {
+export function sameOrigin(request: Request, origin: string): boolean {
   const from = request.headers.get("Origin");
   if (from !== null) return from === origin;
   return request.headers.get("Sec-Fetch-Site") === "same-origin";
@@ -99,8 +100,8 @@ export async function disconnect(
   await env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
 }
 
-async function isOpen(request: Request, sealer: Sealer, epoch: number, pinMark: string): Promise<boolean> {
-  const token = cookie(request, COOKIE);
+async function isOpen(request: Request, env: Env, sealer: Sealer, epoch: number, pinMark: string): Promise<boolean> {
+  const token = readCookie(request, env, COOKIE);
   if (!token) return false;
   const payload = await sealer.verify(token);
   if (!payload) return false;
@@ -112,7 +113,7 @@ async function isOpen(request: Request, sealer: Sealer, epoch: number, pinMark: 
   }
 }
 
-function pinPage(error?: string): Response {
+function pinPage(env: Env, error?: string): Response {
   return page({
     referrerPolicy: "same-origin",
     title: "Settings",
@@ -121,14 +122,14 @@ function pinPage(error?: string): Response {
 <form method="post" action="/settings"><input type="hidden" name="action" value="pin">
 <label for="pin">PIN</label>
 <input id="pin" name="pin" class="pin" type="password" autocomplete="off" data-1p-ignore data-lpignore="true" required autofocus>
-<p class="muted">The PIN you set for this wilma-mcp-app (OWNER_PIN in Cloudflare).</p>
+<p class="muted">${pinHint(env)}</p>
 <button type="submit">Open settings</button></form>`,
   });
 }
 
 async function settingsPage(env: Env, version: string, notice?: string, error?: string): Promise<Response> {
   const vault = vaultOf(env);
-  const [info, unreadable, apps] = await Promise.all([vault.loginInfo(), vault.loginUnreadable(), connectedApps(env)]);
+  const [info, unreadable, apps] = await Promise.all([vault.loginInfo(), vault.loginUnreadable(), env.LOCAL ? null : connectedApps(env)]);
   const button = (action: string, label: string, extra = "", cls = "small") =>
     `<form method="post" action="/settings"><input type="hidden" name="action" value="${action}">${extra}<button type="submit" class="${cls}">${label}</button></form>`;
 
@@ -143,7 +144,7 @@ ${button("forget", "Forget the login", `<label class="muted" style="font-weight:
 </details></div>`
     : `<div class="box"><p>${unreadable ? "A Wilma login is saved but can't be opened: this server's TOKEN_ENCRYPTION_KEY changed. Put the old key back, or log in again from your assistant." : "No Wilma login is saved. Your assistant gives you a sign-in link when you ask about school."}</p>${unreadable ? `<details><summary>Forget the Wilma login</summary>${button("forget", "Forget the login", `<label class="muted" style="font-weight:400"><input type="checkbox" name="confirm" value="yes" style="width:auto"> Yes, delete it</label>`)}</details>` : ""}</div>`;
 
-  const list = apps.length
+  const list = apps?.length
     ? apps
         .map(
           (a) => `<div class="item"><div class="grow"><strong>${escapeHtml(a.name)}</strong><br><span class="muted">${escapeHtml(a.host)} · connected ${escapeHtml(day(a.createdAt))}</span></div>${button("disconnect", "Disconnect", `<input type="hidden" name="grant" value="${escapeHtml(a.grant)}">`, "small secondary")}</div>`,
@@ -155,9 +156,13 @@ ${button("forget", "Forget the login", `<label class="muted" style="font-weight:
     referrerPolicy: "same-origin",
     title: "Settings",
     body: `<h1>Settings</h1>${notice ? `<p class="ok" role="status">${escapeHtml(notice)}</p>` : ""}${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
-<h2>Wilma login</h2>${login}
+<h2>Wilma login</h2>${login}${
+      apps
+        ? `
 <h2>Connected apps</h2>${list}
-<p class="muted" style="margin-top:14px">An app you don't recognise? Disconnect it, then change OWNER_PIN in the Cloudflare dashboard.</p>
+<p class="muted" style="margin-top:14px">An app you don't recognise? Disconnect it, then change OWNER_PIN in the Cloudflare dashboard.</p>`
+        : ""
+    }
 ${button("lock", "Close settings", "", "secondary")}
 <p class="muted" style="margin-top:14px">wilma-mcp-app ${escapeHtml(version)}</p>`,
   });
@@ -219,12 +224,4 @@ function message(text: string, status: number): Response {
     status,
     body: `<h1>Settings</h1><p>${escapeHtml(text)}</p><p><a href="/settings">Open Settings</a></p>`,
   });
-}
-
-function cookie(request: Request, name: string): string | null {
-  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
-    const [k, ...v] = part.trim().split("=");
-    if (k === name) return v.join("=");
-  }
-  return null;
 }

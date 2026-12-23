@@ -1,4 +1,4 @@
-// A one-time sign-in link (src/authorize.ts signInStep and attemptLogin,
+// A one-time sign-in link (src/signin.ts signInStep and attemptLogin,
 // src/vault.ts peekLinkNonce, reserveWilmaLogin, consumeLinkNonce,
 // saveLoginFor): two clicks on one sign-in's page ("a1", "a2") and one on
 // another's ("b"), each logging in to Wilma. The link is used up before the

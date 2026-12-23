@@ -44,13 +44,14 @@ export class CodeNeededError extends Error {
 /**
  * Files that bulletins link to on other sites, fetched like a signed-out
  * browser: no Wilma cookies, redirects followed. `global_fetch_strictly_public`
- * keeps fetch() off private and internal addresses. A web page instead of a
- * file is "not a file" (null).
+ * keeps fetch() off private and internal addresses on Cloudflare; on the
+ * owner's own computer fetchPublic does. A web page instead of a file is "not
+ * a file" (null).
  */
-async function fetchExternalFile(url: string): Promise<Response | null> {
+async function fetchExternalFile(env: Env, url: string): Promise<Response | null> {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-  const response = await fetch(parsed, { redirect: "follow", headers: { Accept: "*/*" } });
+  const response = await (env.LOCAL ? env.LOCAL.fetchPublic(parsed) : fetch(parsed, { redirect: "follow", headers: { Accept: "*/*" } }));
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`The linked site answered HTTP ${response.status}`);
@@ -69,7 +70,7 @@ async function fetchExternalFile(url: string): Promise<Response | null> {
  */
 export function useWorker(env: Env): VaultStub {
   setDefaultTransport(workersTransport(allowedColos(env)));
-  setExternalFetcher(fetchExternalFile);
+  setExternalFetcher((url) => fetchExternalFile(env, url));
   const vault = vaultOf(env);
   useSessionStore({
     load: () => vault.loadSession(),

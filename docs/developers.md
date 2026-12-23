@@ -1,6 +1,6 @@
 # wilma-mcp-app for developers
 
-The [README](../README.md) is for parents who deploy with the button. This page is for people who work on the code.
+The [README](../README.md) is for parents who deploy with the button or run the command on their own computer. This page is for people who work on the code.
 
 **Status: spike.** It works end to end in development; real-account checks are listed under [Verification](#verification).
 
@@ -21,6 +21,20 @@ Tools that change Wilma use `@wilm-ai/wilma-client/write`, the same code as Wilm
 
 What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki): a new message, an answer in an open discussion, and an invitation sign-up. Not yet sent for real by anyone: a private answer, "won't attend" and an absence report. For those, Wilma's answer after sending is unseen, so wilma-client may call one that went through unconfirmed. The tools then point the user to where it would show (the thread, sent messages, the child's lesson notes) instead of sending again.
 
+## On the owner's own computer
+
+`npx wilma-mcp-app` runs the same vault, pages and tools without Cloudflare. `scripts/build-local.mjs` bundles `src/local/index.ts` and its libraries into one file, `dist/local/index.js`; that file and the libraries' licences are the npm package, which has no dependencies.
+
+- **One server for every assistant** (`daemon.ts`), as one Worker is. Each assistant starts the command (`index.ts`), which only passes MCP between its stdio and that server's socket, and starts the server if none runs. The server holds an exclusive lock on `~/.wilma-mcp-app/lock`, so there's never a second one. A reset without a running server takes that lock too before it touches `data.sqlite`, and deletes the file itself only when it's broken. It ends 15 minutes after the last assistant or page (as long as a sign-in link works). A command of another version replaces a server that has no assistants. The server answers a command with the id in `server.id`, which only this user can read: on Windows another user's program could listen in its place.
+- **Durable Objects** (`objects.ts`, `storage.ts`, `cloudflare.ts`): the build replaces `cloudflare:workers` with a small stand-in that runs `WilmaVault` in this process over `node:sqlite`. It has only what this project uses: one instance per name, `get`, `put`, `delete`, `list`, and calls that take turns. There are no alarms and no SQL.
+- **Pages** (`web.ts`, `choose-pin.ts`): `src/site.ts` behind `node:http` on 127.0.0.1, at a port that stays the same. The first sign-in link asks the owner to choose the PIN, which takes the place of `OWNER_PIN`.
+- **`env.LOCAL`** (`src/env.ts`) tells shared code that it runs here. It leaves out connected apps, changes the PIN hint and the cookies' `Secure`, and opens bulletins' links through `public-fetch.ts`, which does what `global_fetch_strictly_public` does on Cloudflare.
+- **What isn't there:** OAuth, the setup page, `/muse.md`, the update link and the data-center check (`WILMA_ALLOWED_COLOS`).
+
+`WILMA_MCP_APP_DIR` moves the data folder, `LOCAL_LINGER_MS` changes how long the server stays, and `LOCAL_ANSWER_MS` how long the command waits for its answer (10 seconds); all are for tests.
+
+`e2e/parity.e2e.ts` runs the built command and the Worker's bundle side by side, each with its own fake Wilma. It compares the instructions, every tool's definition, the answers to calls of every tool (also wrong ones) and the requests that reached Wilma. It doesn't compare a network failure, whose error text comes from Node.js or from Cloudflare.
+
 ## Runs in Finland
 
 Some cities' Wilmas (Helsinki, Vantaa, Turku…) are behind a Cloudflare rule that refuses requests reaching Cloudflare outside Finland. MCP requests come from the assistants' servers, mostly in the US, so a Worker would normally run there. Measured from Workers placed in three regions (`GET /token`, the step before any password is sent):
@@ -35,7 +49,7 @@ So `wrangler.jsonc` sets `"placement": { "mode": "targeted", "region": "gcp:euro
 
 ## Deploy from the command line
 
-Needs a Cloudflare account and Node 20+.
+Needs a Cloudflare account and Node 22.19 or newer (for wrangler).
 
 ```sh
 npm install
@@ -56,17 +70,21 @@ cp .dev.vars.example .dev.vars    # then set OWNER_PIN
 npm run dev                       # turns the data-center check off: your machine isn't Cloudflare's HEL
 npm test                          # unit tests (vault, two-step codes, transport, schools, tool list, deploy config, updater)
 npm run check                     # TypeScript
+npx vitest run test/local         # only the local command, built first
 npx playwright install chromium   # once
 npm run test:e2e                  # browser tests of the sign-in pages (below)
 ```
 
-`npm run test:e2e` runs the Worker as it deploys (wrangler's bundle in Miniflare, in memory) with a fake Wilma behind its outbound fetch and a fake chat app, and drives Chromium through the sign-in pages: connecting an app (with and without two-step verification, and already logged in), a one-time sign-in link, and the sign-in cookie. Every page must load without a CSP violation or console error. Where Playwright's Chromium can't be installed, `E2E_CHROMIUM_PATH` points it at another Chromium build.
+`npm run test:e2e` runs the Worker as it deploys (wrangler's bundle in Miniflare, in memory) with a fake Wilma behind its outbound fetch and a fake chat app, and drives Chromium through the sign-in pages: connecting an app (with and without two-step verification, and already logged in), a one-time sign-in link, and the sign-in cookie. It also runs the local command through its own sign-in, and compares it with the Worker (above). Every page must load without a CSP violation or console error. Where Playwright's Chromium can't be installed, `E2E_CHROMIUM_PATH` points it at another Chromium build.
+
+To try the local command by hand, build it and give it a folder of its own: `npm run build:local && WILMA_MCP_APP_DIR=/tmp/wilma node dist/local/index.js setup`. It then talks to the real Wilma you pick. The tests never do: `test/support/no-internet.mjs` is loaded into the command and sends every request to a fake one, or refuses it.
 
 `.dev.vars.example` lists only `OWNER_PIN`, because the Deploy to Cloudflare form asks for every variable in it. `npm run dev` sets `WILMA_ALLOWED_COLOS` to empty with `--var` instead.
 
 ## Releases and auto-updates
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/). release-please (`.github/workflows/release-please.yml`, node release type) opens a release pull request from them; merging it bumps `package.json`, writes `CHANGELOG.md` and tags `wilma-mcp-app-vX.Y.Z`.
+- The same workflow then publishes the npm package, in two jobs. `package` checks out the released tag, tests the local command and packs it. `npm` only publishes that file: it's the one job allowed to publish, so it checks out and installs nothing. It uses npm's trusted publishing: on npmjs.com, the package's Settings name this repository and `release-please.yml` as its publisher, so no token is stored. To set it up: publish a first version by hand (npm has these Settings only for a package that exists), add the publisher with the action `npm publish` allowed, and release within 2 days, or npm drops the setting ([npm's rules](https://docs.npmjs.com/trusted-publishers)).
 - People's copies run `.github/workflows/update-wilma-mcp-app.yml` once a day, only when the repository isn't `chenhunghan/wilma-mcp-app`. It compares the copy's `package.json` version with `main`'s, downloads the release tag, merges `wrangler.jsonc` with the new release's `scripts/merge-wrangler.mjs`, replaces every other file except `.github/`, and pushes. Workers Builds then redeploys the copy. The workflow in a copy never updates, so anything that may need fixing later belongs in a script that ships with the release.
 - The Deploy button's copy has no `.github/`, so `docs/update-wilma-mcp-app.yml` holds the same workflow. `test/update-bootstrap.test.ts` keeps the two files identical. Change both together.
 - `scripts/merge-wrangler.mjs` tries a three-way merge first. If that clashes, if the release the copy had can't be downloaded, or if the merged file loses the copy's Worker name or resource IDs, it takes the new release's file and writes the copy's name and resource IDs back in, in each `env` too. A release change is never dropped; edits a parent made to `wrangler.jsonc` can be. `test/updater.test.ts` runs the workflow's own steps against fake releases.
@@ -96,6 +114,9 @@ Every conversation with this server starts with about **7,700 tokens** of fixed 
 - [x] Browser tests (Chromium, fake Wilma): connect, two-step code, already logged in, one-time link, the cookie renewed on every step, the expired page. Each fails against the two sign-in bugs of December 2026 (cookie set on the first page only; a redirect after the last form post).
 - [x] A real Wilma login from the deployed Worker, connected from Muse (December 2026). Not yet tried: an account with two-step verification.
 - [x] The tools with a real family's data, and answer sizes per tool (see Output size).
+- [x] The local command against the fake Wilma (December 2026, macOS). On Node.js 26: the same tools, answers and requests as the Worker, and its sign-in and Settings pages in Chromium and WebKit. On 22.13 and 26: one server for several assistants, data kept over a crash, nothing left after `reset`, and links to private addresses refused.
+- [ ] The local command with a real Wilma account, and on Windows.
+- [ ] The local command and a deployed Worker on one Wilma account. Wilma allows one session per account ([wilma-client](https://www.npmjs.com/package/@wilm-ai/wilma-client) says so), so we expect them to take turns, with a new login at each switch.
 - [ ] `wilma_calendar` on a real family's timetable, exams and invitations.
 - [ ] `wilma_invitation_slots` and `wilma_answer_invitation` on a real invitation (none was open during the winter break).
 - [ ] `wilma_send_reply` (a private answer) and `wilma_send_message` from this server on a real Wilma.
