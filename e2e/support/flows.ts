@@ -34,8 +34,13 @@ export async function pickSchool(page: Page, school: string): Promise<void> {
 /** The school, then its Wilma's login. */
 export async function logInToWilma(page: Page, account: FakeAccount, school = "Helsingin kaupunki"): Promise<void> {
   await pickSchool(page, school);
-  await expect(page.getByRole("heading", { name: "Log in to Wilma" })).toBeVisible();
   await expect(page.getByText(school)).toBeVisible();
+  await enterWilmaLogin(page, account);
+}
+
+/** On the page for a school's Wilma, also again after a wrong password */
+export async function enterWilmaLogin(page: Page, account: FakeAccount): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Log in to Wilma" })).toBeVisible();
   await expectAccessible(page);
   await page.getByLabel("Username").fill(account.username);
   await page.getByLabel("Wilma password").fill(account.password);
@@ -52,9 +57,10 @@ export async function enterCode(page: Page, code: string): Promise<void> {
 /** The page that the local command shows once, before anything else */
 export async function choosePin(page: Page, pin: string, again = pin): Promise<void> {
   await expect(page.getByRole("heading", { name: "Choose a PIN" })).toBeVisible();
+  await expectAccessible(page);
   await page.getByLabel("New PIN").fill(pin);
   await page.getByLabel("The same PIN again").fill(again);
-  await page.getByRole("button", { name: "Save and continue" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
 }
 
 /** A one-time sign-in link, as the assistant gets it to pass on */
@@ -67,9 +73,19 @@ export async function signInLink(client: Client): Promise<string> {
 
 export async function openSettings(page: Page, origin: string, pin: string): Promise<void> {
   await page.goto(`${origin}/settings`);
-  await page.getByLabel("PIN").fill(pin);
-  await page.getByRole("button", { name: "Open settings" }).click();
-  await expect(page.getByRole("heading", { name: "Wilma login" })).toBeVisible();
+  await page.getByLabel("Your PIN").fill(pin);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await expectAccessible(page);
+}
+
+/** From the list in Settings */
+export async function deleteWilmaLogin(page: Page): Promise<void> {
+  await page.getByRole("link", { name: /Wilma login/ }).click();
+  await page.getByRole("link", { name: "Delete it" }).click();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("heading", { name: "Your Wilma login is deleted" })).toBeVisible();
 }
 
 export interface Connection {

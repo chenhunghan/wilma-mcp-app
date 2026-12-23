@@ -215,7 +215,7 @@ describe("every page", () => {
     vi.spyOn(vault, "loginUnreadable").mockResolvedValue(true);
     await see(open("?show=login"), "Wilma login: can't be opened");
     await see(post({ action: "forget" }, "https://evil.example"), "Sent from elsewhere");
-    await see(post({ action: "lock" }), "Done");
+    await see(post({ action: "lock" }), "Closed");
     expect(await see(post({ action: "logout" }), "Timed out")).not.toContain("aria-invalid=");
     expect(vi.mocked(logout)).toHaveBeenCalledTimes(2);
   });

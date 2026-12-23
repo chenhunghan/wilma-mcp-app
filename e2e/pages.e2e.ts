@@ -62,6 +62,6 @@ test("Settings: the PIN, log in to another account, disconnect, done", async ({ 
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("heading", { name: "E2E chat app is disconnected" })).toBeVisible();
   await page.getByRole("link", { name: "Back to Settings" }).click();
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Close settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings are closed" })).toBeVisible();
 });

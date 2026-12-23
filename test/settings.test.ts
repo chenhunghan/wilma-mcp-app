@@ -107,7 +107,7 @@ describe("Settings page", () => {
     expect(await listed({ redirectUri: elsewhere })).toContain("<small>Muse &lt;script&gt;</small>");
   });
 
-  it("closes every open Settings page on Done", async () => {
+  it("closes every open Settings page on Close settings", async () => {
     const { env, revokeGrant } = setup();
     const first = await openSettings(env);
     const second = await openSettings(env);

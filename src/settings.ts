@@ -167,7 +167,7 @@ async function home(env: Env, version: string): Promise<Response> {
     body: `<div class="fields">${pick("Wilma login", info ? (info.label ?? info.baseUrl) : unreadable ? "Needs your attention" : "Not logged in", { href: "/settings?show=login" })}${
       apps ? pick("Assistants", names || "None yet", { href: "/settings?show=assistants" }) : ""
     }</div>
-<div class="end">${button("lock", "Done", "go")}${ask("Who made this?", `${DISCLAIMER} Version ${escapeHtml(version)}.`)}</div>`,
+<div class="end">${button("lock", "Close settings", "quiet")}${ask("Who made this?", `${DISCLAIMER} Version ${escapeHtml(version)}.`)}</div>`,
   });
 }
 

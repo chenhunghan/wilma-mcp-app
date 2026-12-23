@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 import { PARENT, expect, test } from "./support/fixtures.js";
 import { AINO, day } from "./support/fake-school.js";
 import type { FakeWilma } from "./support/fake-wilma.js";
-import { choosePin, enterPin, expectBackInChatApp, logInToWilma, openSettings, signInLink, startConnect } from "./support/flows.js";
+import { choosePin, deleteWilmaLogin, enterPin, expectBackInChatApp, logInToWilma, openSettings, signInLink, startConnect } from "./support/flows.js";
 import { connectClient } from "./support/oauth.js";
 import { TEST_PIN } from "./support/worker.js";
 
@@ -115,7 +115,7 @@ async function logIn(page: Page, side: Side, first: (page: Page) => Promise<void
   await page.goto(await signInLink(side.client));
   await first(page);
   await logInToWilma(page, PARENT);
-  await expect(page.getByRole("heading", { name: "Logged in to Wilma" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Done, you're logged in" })).toBeVisible();
 }
 
 test("the local command and the deployed server answer the same", async ({ page, worker, wilma, chatApp, local, browserReports }) => {
@@ -125,10 +125,7 @@ test("the local command and the deployed server answer the same", async ({ page,
   await enterPin(page);
   const { access_token } = await expectBackInChatApp(page, worker, chatApp, connection, browserReports.documents, () => logInToWilma(page, PARENT));
   await openSettings(page, worker.origin, TEST_PIN);
-  await page.getByText("Forget the Wilma login").click();
-  await page.getByLabel("Yes, delete it").check();
-  await page.getByRole("button", { name: "Forget the login" }).click();
-  await expect(page.getByText("No Wilma login is saved.")).toBeVisible();
+  await deleteWilmaLogin(page);
   wilma.requests.length = 0;
 
   const deployed: Side = { client: await connectClient(worker, access_token), wilma, origin: worker.origin };

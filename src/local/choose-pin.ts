@@ -39,7 +39,7 @@ function form(error?: string): Response {
     referrerPolicy: "same-origin",
     error,
     status: error ? 400 : 200,
-    body: `<p>It keeps your Wilma login safe on this computer. At least ${LIMITS.minPinLength} characters.</p>
+    body: `<p>You enter it to change your settings here. At least ${LIMITS.minPinLength} characters.</p>
 <form method="post">${whose("PIN for Wilma")}<div class="fields">${pin(PIN, "New PIN", error !== undefined)}${pin("again", "The same PIN again")}</div>
 <div class="end"><button class="go">Next</button></div></form>`,
   });

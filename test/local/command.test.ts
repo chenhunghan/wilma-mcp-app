@@ -108,7 +108,9 @@ async function assistant({ command = COMMAND, more = {} as NodeJS.ProcessEnv } =
 
 const post = (url: string, fields: Record<string, string>, headers: Record<string, string> = {}) =>
   fetch(url, { method: "POST", redirect: "manual", headers: { Origin: new URL(url).origin, ...headers }, body: new URLSearchParams(fields) });
-const text = async (url: string) => (await fetch(url)).text();
+/** What a page says, as people read it */
+const read = async (page: Response) => (await page.text()).replaceAll("&#39;", "'");
+const text = async (url: string) => read(await fetch(url));
 
 describe("the command on the owner's own computer", () => {
   it("starts one server for assistants that start together, which counts for all of them", async () => {
@@ -147,7 +149,7 @@ describe("the command on the owner's own computer", () => {
     const b = await assistant();
     expect(await b.origin()).toBe(origin);
     // The link and the PIN are still there: the page goes on to Wilma
-    expect(await text(link)).toContain("Log in to Wilma");
+    expect(await text(link)).toContain("Where is the school?");
   });
 
   it("gives an assistant that reads slowly the whole answer, also when the server ends", async () => {
@@ -229,7 +231,7 @@ describe("the command on the owner's own computer", () => {
     writeFileSync(newer, readFileSync(COMMAND, "utf8").replace(/(name: "wilma-mcp-app",\s*version: )"[^"]+"/, '$1"99.0.0"'));
     const settings = async (origin: string) => {
       const page = await (await post(`${origin}/settings`, { action: "pin", pin: "4821" })).text();
-      return /wilma-mcp-app ([\d.]+)</.exec(page)?.[1];
+      return /Version ([\d.]+)\.</.exec(page)?.[1];
     };
     const a = await assistant();
     await post(await a.link(), { "new-pin": "4821", again: "4821" });
@@ -320,17 +322,17 @@ describe("its pages", () => {
     expect(readFileSync(join(home, "opened"), "utf8")).toBe(`${link}\n`);
 
     expect(await text(link)).toContain("Choose a PIN");
-    for (const [pin, again, why] of [["123", "123", "Choose at least 4 characters."], ["1234", "1235", "The two PINs differ."]]) {
+    for (const [pin, again, why] of [["123", "123", "That's too short. Use at least 4 characters."], ["1234", "1235", "Those two weren't the same. Try again."]]) {
       const refused = await post(link, { "new-pin": pin, again });
       expect(refused.status).toBe(400);
-      expect(await refused.text()).toContain(why);
+      expect(await read(refused)).toContain(why);
     }
     const chosen = await post(link, { "new-pin": "1234", again: "1234" });
     expect(chosen.status).toBe(303);
     expect(new URL(chosen.headers.get("location")!, link).href).toBe(link);
     // Node's cookie over plain HTTP: Safari keeps no Secure one from 127.0.0.1
     const wilma = await fetch(link);
-    expect(await wilma.text()).toContain("Log in to Wilma");
+    expect(await wilma.text()).toContain("Where is the school?");
     expect(wilma.headers.getSetCookie()).toEqual([expect.stringMatching(/^wm-[\w-]+=[\w-]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=900$/)]);
     // Chosen once: the same form again changes nothing, and says so
     const again = await post(link, { "new-pin": "9999", again: "9999" });
@@ -401,14 +403,14 @@ describe("its pages", () => {
     const a = await assistant();
     await post(await a.link(), { "new-pin": "4821", again: "4821" });
     const settings = `${await a.origin()}/settings`;
-    expect(await text(settings)).toContain("npx wilma-mcp-app reset");
+    expect(await read(await post(settings, { action: "pin", pin: "0000" }))).toContain("npx wilma-mcp-app reset");
     const opened = await post(settings, { action: "pin", pin: "4821" });
     const [cookie] = opened.headers.getSetCookie();
     expect(cookie).toMatch(/^wmsettings=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=900$/);
     const disconnect = await post(settings, { action: "disconnect", grant: "g1" }, { Cookie: cookie.split(";")[0] });
     for (const page of [await opened.text(), await disconnect.text()]) {
-      expect(page).toContain("No Wilma login is saved.");
-      expect(page).not.toMatch(/Connected apps|OWNER_PIN|Cloudflare/);
+      expect(page).toContain("Not logged in");
+      expect(page).not.toMatch(/Assistants|OWNER_PIN|Cloudflare/);
     }
   });
 
@@ -440,7 +442,7 @@ describe("reset", () => {
     const b = await assistant();
     // The old link has the old key
     const { pathname, search } = new URL(link);
-    expect(await text((await b.origin()) + pathname + search)).toContain("expired or was already used");
+    expect(await text((await b.origin()) + pathname + search)).toContain("This link doesn't work any more");
   });
 
   it.each(["SIGKILL", "SIGTERM"] as const)("forgets everything when the server ended by %s", async (signal) => {

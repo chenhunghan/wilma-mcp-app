@@ -387,7 +387,8 @@ function backTo(tx: SignInTransaction): string {
   return tx.client?.assistant ?? (tx.client?.ownComputer ? "your app" : tx.client?.host) ?? "your assistant";
 }
 
-const SAFE = "It's kept locked on your own server, and goes only to your school's Wilma. The server needs it to log in for you.";
+const safe = (env: Env) =>
+  `${env.LOCAL ? "It stays on this computer" : "It's kept locked on your own server"}, and goes only to your school's Wilma. It's needed to log in for you.`;
 
 function render(env: Env, id: string, tx: SignInTransaction, problem?: Problem): Response {
   const action = tx.kind === "authorize" ? "/authorize" : "/signin";
@@ -435,14 +436,14 @@ ${form(`${fields}<div class="end"><button class="go">Allow</button>${forgot || `
         "Log in to Wilma again",
         `<p>${escapeHtml(tx.school!.name)}</p>
 ${form(`${at}<div class="fields">${field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: "readonly" })}${password}</div>
-<div class="end"><button class="go">Log in</button>${ask("Is my password safe?", SAFE)}</div>`)}`,
+<div class="end"><button class="go">Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}`,
       );
     }
     const username = field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: `autocapitalize="none" spellcheck="false"` });
     return show(
       "Log in to Wilma",
       `<p>${escapeHtml(tx.school!.name)}</p>
-${form(`${at}<div class="fields">${username}${password}</div><div class="end"><button class="go">Log in</button>${ask("Is my password safe?", SAFE)}</div>`)}
+${form(`${at}<div class="fields">${username}${password}</div><div class="end"><button class="go">Log in</button>${ask("Is my password safe?", safe(env))}</div>`)}
 ${form(`<button class="quiet" name="other" value="yes">Another school</button>`)}`,
     );
   }
