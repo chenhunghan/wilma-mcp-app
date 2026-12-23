@@ -67,7 +67,12 @@ export async function handleSettings(request: Request, env: Env, version: string
   }
   if (action === "login") return signInAgain(env);
   if (action === "logout") {
-    await logout(env).catch(() => false);
+    try {
+      await logout(env);
+    } catch {
+      // The session is kept, so it can be tried again
+      return login(env, "Wilma can't be reached. Try again in a few minutes.");
+    }
     return done("You can use Wilma in the browser now", "The next question in your assistant logs in again.");
   }
   if (action === "forget") {
@@ -171,7 +176,7 @@ async function home(env: Env, version: string): Promise<Response> {
   });
 }
 
-async function login(env: Env): Promise<Response> {
+async function login(env: Env, error?: string): Promise<Response> {
   const vault = vaultOf(env);
   const [info, unreadable] = await Promise.all([vault.loginInfo(), vault.loginUnreadable()]);
   const back = `<a class="quiet" href="/settings">Back</a>`;
@@ -179,7 +184,9 @@ async function login(env: Env): Promise<Response> {
     return settingsPage({
       title: unreadable ? "Your Wilma login can't be opened" : "You're not logged in to Wilma",
       body: `${unreadable ? `<p>Log in again to repair it.</p>` : ""}<div class="end">${button("login", "Log in to Wilma", "go")}${
-        unreadable ? ask("What happened?", "This server's <b>TOKEN_ENCRYPTION_KEY</b> in Cloudflare changed. Putting the old one back also repairs it.") : ""
+        unreadable
+          ? `${ask("What happened?", "This server's <b>TOKEN_ENCRYPTION_KEY</b> in Cloudflare changed. Putting the old one back also repairs it.")}<a class="quiet" href="/settings?show=delete">Delete it</a>`
+          : ""
       }${back}</div>`,
     });
   }
@@ -187,6 +194,8 @@ async function login(env: Env): Promise<Response> {
     `<form method="post" action="/settings">${pick(label, small, { name: "action", value: action })}</form>`;
   return settingsPage({
     title: "Your Wilma login",
+    error,
+    status: error ? 400 : 200,
     body: `<p>${escapeHtml(info.username)}, ${escapeHtml(info.label ?? info.baseUrl)}</p>
 <div class="fields">${line("login", "Log in again", "New password or another account")}${line("logout", "Log out for now", "To use Wilma in the browser")}${pick("Delete it", undefined, { href: "/settings?show=delete" })}</div>
 <div class="end">${back}</div>`,

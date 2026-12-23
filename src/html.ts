@@ -47,7 +47,7 @@ input.whose { position: absolute; width: 1px; height: 1px; min-height: 0; paddin
 details.quiet { display: block; text-decoration: none; } details.quiet summary { min-height: 2.75rem; display: grid; place-items: center; list-style: none; cursor: pointer;
   text-decoration: underline; text-underline-offset: 3px; }
 details.quiet summary::-webkit-details-marker { display: none; }
-details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
+details.quiet p { margin: 0 0 10px; font-size: 1rem; } details.quiet p, details.quiet label { text-align: left; }
 .error { margin: 14px 0 0; color: var(--bad); font-weight: 600; }
 .note { align-self: flex-start; margin: 0 0 14px; padding: 4px 12px; border-radius: 99px; background: var(--note); color: var(--on-note); font-size: 0.9375rem; font-weight: 600; }
 .warn { margin-top: 16px; padding: 12px 16px; border-radius: 16px; background: var(--note); color: var(--on-note); }
@@ -59,7 +59,7 @@ details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
 @media (forced-colors: active) { .tick { display: none; } }
 @media (min-width: 600px) and (min-height: 620px) {
   body { background: var(--around); min-height: 100vh; display: grid; place-items: center; }
-  main { width: 25rem; min-height: 35rem; margin: 24px; padding: 36px 30px 24px; border-radius: 28px; background: var(--bg); }
+  main { width: min(25rem, 100% - 48px); min-height: 35rem; margin: 24px; padding: 36px 30px 24px; border-radius: 28px; background: var(--bg); }
   .end { margin-top: auto; padding-top: 26px; }
 }
 `;
@@ -135,9 +135,9 @@ export function pick(label: string, small: string | undefined, to: { href: strin
     : `<button class="pick" name="${to.name}" value="${escapeHtml(to.value)}">${text}</button>`;
 }
 
-/** Details on request: a quiet question under the button that opens a short answer. `answer` and `more` are trusted HTML. */
-export function ask(question: string, answer: string, more = ""): string {
-  return `<details class="quiet"><summary>${escapeHtml(question)}</summary><p>${answer}</p>${more}</details>`;
+/** Details on request: a quiet question under the button that opens a short answer. `answer` and `more` are trusted HTML; `open` when something in `more` was wrong. */
+export function ask(question: string, answer: string, more = "", open = false): string {
+  return `<details class="quiet"${open ? " open" : ""}><summary>${escapeHtml(question)}</summary><p>${answer}</p>${more}</details>`;
 }
 
 export interface PageOptions {

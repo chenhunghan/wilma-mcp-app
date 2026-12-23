@@ -16,6 +16,18 @@ test("the start page: pick an assistant, copy the address, go on to its steps", 
   await expectAccessible(page);
 });
 
+test("text twice as large still fits, on any window", async ({ page, worker }) => {
+  for (const width of [320, 620, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ["/", "/?for=claude", "/settings"]) {
+      await page.goto(new URL(path, worker).href);
+      // As the browser's own text size setting does
+      await page.addStyleTag({ content: "html { font-size: 200%; }" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${path} at ${width}`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("where the browser doesn't allow copying, the address is selected to copy by hand, and the next press goes on", async ({ page, worker }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } });

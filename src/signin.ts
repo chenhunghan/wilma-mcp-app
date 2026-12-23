@@ -113,8 +113,8 @@ export async function continueSignIn(request: Request, env: Env): Promise<Respon
   return res;
 }
 
-/** What went wrong with a step: with what was typed, or `elsewhere`, so that no field is marked wrong. */
-type Problem = string | { elsewhere: string };
+/** What went wrong with a step: with what was typed, with the setup `key`, or `elsewhere`, so that no field is marked wrong. */
+type Problem = string | { key: string } | { elsewhere: string };
 
 /**
  * Saves a step and shows it. If another request moved the sign-in on since this
@@ -211,7 +211,7 @@ async function signInStep(
   const key = String(form.get("setup_key") ?? "").trim();
   const typed = String(form.get("code") ?? "").replace(/\s/g, "");
   if (key && !decodeSetupKey(key)) {
-    return render(env, id, tx, "That isn't a setup key. It's many letters and digits, not the 6 digits.");
+    return render(env, id, tx, { key: "That isn't a setup key. It's many letters and digits, not the 6 digits." });
   }
   if (!key && !/^\d{6}$/.test(typed)) return render(env, id, tx, "Type the 6 digits from your authenticator app.");
   return attemptLogin(env, id, tx, loaded, tx.password ?? "", key || undefined, typed);
@@ -297,7 +297,7 @@ function loginError(err: unknown, inMfa: boolean, withKey: boolean): Problem {
   if (err instanceof AuthenticationError) {
     if (inMfa) {
       return withKey
-        ? "That setup key didn't work. Check it, or type the 6 digits instead."
+        ? { key: "That setup key didn't work. Check it, or type the 6 digits instead." }
         : "That code didn't work. Wait for the next one and try again.";
     }
     return "Wilma didn't accept that. Check your username and password.";
@@ -394,7 +394,8 @@ function render(env: Env, id: string, tx: SignInTransaction, problem?: Problem):
   const action = tx.kind === "authorize" ? "/authorize" : "/signin";
   /** Its own form: a password manager may press a button by itself, which must be the main one */
   const form = (fields: string) => `<form method="post" action="${action}"><input type="hidden" name="tx" value="${escapeHtml(id)}">${fields}</form>`;
-  const error = typeof problem === "object" ? problem.elsewhere : problem;
+  const wrongKey = typeof problem === "object" && "key" in problem;
+  const error = typeof problem !== "object" ? problem : "key" in problem ? problem.key : problem.elsewhere;
   const show = (title: string, body: string) => page({ title, body, error, status: error ? 400 : 200 });
   const wrong = typeof problem === "string";
 
@@ -455,7 +456,9 @@ ${form(`<div class="fields">${field({ name: "code", label: "6 digits", autocompl
 <div class="end"><button class="go">Next</button>${ask(
       "Don't want to be asked again?",
       "Type the setup key instead: the letters and digits you got when you added Wilma to your authenticator app. Your server then makes the codes itself, and keeps the key locked like your password.",
-      field({ name: "setup_key", label: "Setup key", autocomplete: "off", optional: true, attributes: `autocapitalize="characters" spellcheck="false"` }),
+      // Not a password field: password managers would fill in the Wilma password, or save the key in its place
+      field({ name: "setup_key", label: "Setup key", autocomplete: "off", wrong: wrongKey, optional: true, attributes: `autocapitalize="characters" autocorrect="off" spellcheck="false"` }),
+      wrongKey,
     )}</div>`)}`,
   );
 }

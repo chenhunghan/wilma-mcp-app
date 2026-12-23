@@ -122,7 +122,19 @@ describe("every page", () => {
     vi.mocked(tryLogin).mockResolvedValueOnce({ status: "code_needed" } as never);
     await see(send(login), "4 Code");
     vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
-    await see(send({ code: "123456", setup_key: "" }), "4 Code, wrong");
+    const field = (html: string, id: string) => new RegExp(`<input id="${id}"[^>]*>`).exec(html)![0];
+    const wrongCode = await see(send({ code: "123456", setup_key: "" }), "4 Code, wrong");
+    expect(field(wrongCode, "code")).toContain("aria-invalid=");
+    expect(field(wrongCode, "setup_key")).not.toContain("aria-invalid=");
+    // Something wrong with the setup key: its question is open, and the code isn't blamed
+    vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
+    for (const [setup_key, step] of [["123", "4 Setup key, not one"], ["JBSWY3DPEHPK3PXP", "4 Setup key, refused"]] as const) {
+      const wrongKey = await see(send({ code: "", setup_key }), step);
+      expect(field(wrongKey, "setup_key")).toContain("aria-invalid=");
+      expect(field(wrongKey, "code")).not.toContain("aria-invalid=");
+      expect(wrongKey).toContain('<details class="quiet" open>');
+      expect(wrongKey).not.toContain(setup_key);
+    }
     await see(send({ code: "123456", setup_key: "" }), "5 Done");
     await see(send({ code: "123456", setup_key: "" }), "Too late: old page");
   });
@@ -206,18 +218,22 @@ describe("every page", () => {
     await post({ action: "disconnect", grant: "g2" });
     await see(open("?show=assistants"), "Assistants: none");
     await see(open("?show=login"), "Wilma login");
+    vi.mocked(logout).mockRejectedValueOnce(new Error("Wilma is down"));
+    const failed = await post({ action: "logout" });
+    expect(failed.status).toBe(400);
+    expect(await see(failed, "Wilma login: couldn't log out")).toContain("Log out for now");
     await see(post({ action: "logout" }), "Wilma login: logged out");
     await see(post({ action: "login" }), "Wilma login: again");
     await see(open("?show=delete"), "Wilma login: delete");
     await see(post({ action: "forget" }), "Wilma login: deleted");
-    expect(await see(open("?show=login"), "Wilma login: none")).toContain("not logged in");
+    expect(await see(open("?show=login"), "Wilma login: none")).not.toContain("Delete it");
     expect(await see(open(""), "2 List, no login")).toContain("Not logged in");
     vi.spyOn(vault, "loginUnreadable").mockResolvedValue(true);
-    await see(open("?show=login"), "Wilma login: can't be opened");
+    expect(await see(open("?show=login"), "Wilma login: can't be opened")).toContain('href="/settings?show=delete"');
     await see(post({ action: "forget" }, "https://evil.example"), "Sent from elsewhere");
     await see(post({ action: "lock" }), "Closed");
     expect(await see(post({ action: "logout" }), "Timed out")).not.toContain("aria-invalid=");
-    expect(vi.mocked(logout)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(logout)).toHaveBeenCalledTimes(3);
   });
 
   it("another account, from Settings", async () => {
