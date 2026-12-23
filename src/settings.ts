@@ -12,7 +12,7 @@ import { assistantAt } from "./assistants.js";
 import { TICK, ask, escapeHtml, page, pick, pinField, type PageOptions } from "./html.js";
 import { DISCLAIMER } from "./landing.js";
 import { clientKey, forgotPin, pinError, signInAgain } from "./signin.js";
-import { pinFingerprint } from "./vault.js";
+import { pinFingerprint, type PinResult } from "./vault.js";
 import { logout } from "./wilma.js";
 
 const COOKIE = "wmsettings";
@@ -39,7 +39,7 @@ export async function handleSettings(request: Request, env: Env, version: string
 
   if (action === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
-    if (!check.ok) return pinPage(env, pinError(check), check.reason === "wrong");
+    if (!check.ok) return pinPage(env, pinError(check), check.reason);
     const res = await home(env, version);
     const token = await sealer.sign(JSON.stringify({ t: "settings", e: await vault.settingsEpoch(), p: pinMark, exp: Date.now() + OPEN_MS }));
     res.headers.append("Set-Cookie", setCookie(env, COOKIE, token, OPEN_MS / 1000));
@@ -133,14 +133,15 @@ const settingsPage = (o: PageOptions) => page({ referrerPolicy: "same-origin", .
 const button = (action: string, label: string, cls: "go" | "quiet", hidden = "") =>
   `<form method="post" action="/settings"><input type="hidden" name="action" value="${action}">${hidden}<button class="${cls}">${label}</button></form>`;
 
-function pinPage(env: Env, error?: string, wrong = false): Response {
+/** `refused`: why the PIN wasn't taken. Then the way to a new one is there, also while every PIN is refused. */
+function pinPage(env: Env, error?: string, refused?: Exclude<PinResult, { ok: true }>["reason"]): Response {
   return settingsPage({
     title: "Enter your PIN",
     error,
     status: error ? 400 : 200,
     body: `<p>Then you can change your settings.</p>
-<form method="post" action="/settings"><input type="hidden" name="action" value="pin"><div class="fields">${pinField({ wrong })}</div>
-<div class="end"><button class="go">Next</button>${wrong ? forgotPin(env) : ""}</div></form>`,
+<form method="post" action="/settings"><input type="hidden" name="action" value="pin"><div class="fields">${pinField({ wrong: refused === "wrong" })}</div>
+<div class="end"><button class="go">Next</button>${refused ? forgotPin(env) : ""}</div></form>`,
   });
 }
 

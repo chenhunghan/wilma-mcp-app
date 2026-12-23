@@ -234,6 +234,11 @@ describe("every page", () => {
     await see(post({ action: "lock" }), "Closed");
     expect(await see(post({ action: "logout" }), "Timed out")).not.toContain("aria-invalid=");
     expect(vi.mocked(logout)).toHaveBeenCalledTimes(3);
+    for (let i = 1; i < LIMITS.maxFailures; i++) await post({ action: "pin", pin: "0000" });
+    const locked = await see(post({ action: "pin", pin: "0000" }), "1 PIN, too many");
+    expect(locked).toContain("Too many wrong tries.");
+    expect(locked).toContain("Forgot your PIN?");
+    expect(locked).not.toContain("aria-invalid=");
   });
 
   it("another account, from Settings", async () => {
@@ -249,8 +254,18 @@ describe("every page", () => {
     await see(first, "1 Log in");
     await see(send({ other: "yes" }), "2 School");
     await see(send({ school: "Espoon kaupunki" }), "3 Log in");
-    await see(send({ at: "https://espoo.inschool.fi", username: "matti", password: "pw-2" }), "4 Done");
+    const other = { at: "https://espoo.inschool.fi", username: "matti", password: "pw-2" };
+    const [done, twice] = await Promise.all([send(other), send(other)]);
+    await see(done, "4 Done");
     expect(await vault.loadLogin()).toMatchObject({ baseUrl: "https://espoo.inschool.fi", username: "matti" });
+    // A link from the chat can't switch accounts: start again in Settings
+    expect(await see(twice, "Clicked twice")).toContain('href="/settings?show=login"');
+    const tries = await browse(async (r, e) => (r.method === "POST" ? handleSignInLink(r, e) : post({ action: "login" }, cookie)), env, "/signin");
+    vi.mocked(tryLogin).mockImplementation(wrongLogin);
+    let last!: Response;
+    for (let i = 0; i <= LIMITS.maxAttempts; i++) last = await tries.send({ ...other, at: "https://espoo.inschool.fi" });
+    expect(last.status).toBe(429);
+    expect(await see(last, "Too many logins")).toContain('href="/settings?show=login"');
   });
 
   it("on the owner's own computer", async () => {

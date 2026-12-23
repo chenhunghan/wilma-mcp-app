@@ -241,11 +241,7 @@ async function attemptLogin(
     }
     // Refused, not ended: a login made before this one may still finish the
     // sign-in. A link's count outlasts the link, so there's no sixth try.
-    return errorPage(
-      "Too many tries",
-      tx.kind === "signin" ? "Go back to your chat and ask again: you get a new link." : "Go back to your assistant and connect again.",
-      429,
-    );
+    return startAgain(tx, "Too many tries", { chat: "Go back to your chat and ask again: you get a new link.", app: "Go back to your assistant and connect again." }, 429);
   }
   const school = tx.school!;
   const profile = { baseUrl: school.url, username: tx.username ?? "", password };
@@ -498,11 +494,20 @@ export function errorPage(title: string, whatToDo: string, status: number): Resp
 
 /** The sign-in is gone. After a double click the browser shows this, not the first click's page: say how to go on. */
 function endedPage(tx: SignInTransaction, status = 409): Response {
-  return errorPage(
+  return startAgain(
+    tx,
     "This is already finished",
-    tx.kind === "signin" ? "Go back to your chat and ask again." : "Go back to your assistant, and connect again if it isn't connected.",
+    { chat: "Go back to your chat and ask again.", app: "Go back to your assistant, and connect again if it isn't connected." },
     status,
   );
+}
+
+/** The end of a sign-in, and where to go from there: where it was started. A link from the chat can't change the account, so Settings leads back to Settings. */
+function startAgain(tx: SignInTransaction, title: string, say: { chat: string; app: string }, status: number): Response {
+  if (tx.kind === "signin" && !tx.linkNonce) {
+    return page({ title, status, body: `<p>You can see your Wilma login in Settings, and log in again there.</p><div class="end"><a class="go" href="/settings?show=login">Open Settings</a></div>` });
+  }
+  return errorPage(title, tx.kind === "signin" ? say.chat : say.app, status);
 }
 
 function linkUsedPage(): Response {
