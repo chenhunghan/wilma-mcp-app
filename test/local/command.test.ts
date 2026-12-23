@@ -207,7 +207,8 @@ describe.skipIf(process.platform === "win32")("its connections", () => {
     const socket = connect(relative(process.cwd(), join(dir, "server.sock")));
     started.push({ kill: () => !!socket.destroy() });
     const seen = { answer: "", ended: false };
-    socket.on("data", (d) => (seen.answer += d)).on("close", () => (seen.ended = true));
+    // The server may end it with a reset, which is an end too
+    socket.on("data", (d) => (seen.answer += d)).on("error", () => undefined).on("close", () => (seen.ended = true));
     await until(() => !socket.connecting);
     return {
       seen,

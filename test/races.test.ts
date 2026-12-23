@@ -234,7 +234,13 @@ describe("a sign-in that moved on while Wilma answered", () => {
     const { env, vault } = setup();
     const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
     const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
-    const [, late] = await Promise.all([send({ pin: PIN }), send({ pin: "0000" })]);
+    const check = vault.checkPin.bind(vault);
+    vi.spyOn(vault, "checkPin").mockImplementation(async (pin, client) => {
+      // Sent and answered while the wrong one, loaded at the PIN step, waits for its check
+      if (pin !== PIN) await send({ pin: PIN });
+      return check(pin, client);
+    });
+    const late = await send({ pin: "0000" });
     expect((await vault.getSignIn(page.tx))?.stage).toBe("wilma");
     expect(await late.text()).toContain('name="password"');
   });
