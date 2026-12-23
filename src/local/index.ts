@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { app } from "./app.js";
-import { clearData, enterFolder, runDaemon, socketPath, STAY } from "./daemon.js";
+import { clearData, enterFolder, ID_LENGTH, isServerId, runDaemon, socketPath } from "./daemon.js";
 
 const START_MS = 15_000;
 /** The server answers at once, unless it hangs */
@@ -51,10 +51,12 @@ function ask(socket: Socket, what: string, length = Infinity): Promise<string> {
   });
 }
 
-/** A connection to a server that stays; null when there's none, or when it ends for this newer version. */
+/** A connection to this user's server, which stays; null when there's none, or when it ends for this newer version. */
 async function enter(): Promise<Socket | null> {
   const socket = await dial();
-  return socket && (await ask(socket, `version ${app.version}`, STAY.length)) ? socket : null;
+  if (!socket || isServerId(dir, await ask(socket, `version ${app.version}`, ID_LENGTH))) return socket;
+  socket.destroy();
+  return null;
 }
 
 /** A connection to the server, started if needed. */
@@ -108,7 +110,7 @@ async function reset(): Promise<void> {
   // The running server erases its own data: from outside, it could go on with what it has open
   for (const end = Date.now() + ANSWER_MS; Date.now() < end; await delay(50)) {
     const running = await dial();
-    if (running ? await ask(running, "reset") : clearData(dir)) return;
+    if ((running && isServerId(dir, await ask(running, "reset"))) || clearData(dir)) return;
   }
   throw noAnswer();
 }

@@ -3,8 +3,8 @@
  * Worker is for all of them on Cloudflare. ./index.ts starts it and connects
  * each assistant to it; it ends by itself when nobody needs it.
  */
-import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
@@ -15,11 +15,25 @@ import { isBroken, lock, Store } from "./storage.js";
 import { serve } from "./web.js";
 
 const CHECK_MS = 30_000;
-/** The answer to a command that can go on with this server; one byte, so it never comes in parts */
-export const STAY = "y";
+export const ID_LENGTH = 32;
 
 const databaseFile = (dir: string) => join(dir, "data.sqlite");
 const lockFile = (dir: string) => join(dir, "lock");
+const idFile = (dir: string) => join(dir, "server.id");
+
+/**
+ * Whether this is the id of the running server: its answer to a command that
+ * can go on. It's new each time a server starts, and only this user can read
+ * it. On Windows another user's program could take the server's place while
+ * it's off, since a pipe isn't in the folder.
+ */
+export function isServerId(dir: string, answer: string): boolean {
+  try {
+    return answer.length === ID_LENGTH && answer === readFileSync(idFile(dir), "utf8");
+  } catch {
+    return false;
+  }
+}
 
 /** Relative, since a socket's path can have only about 100 characters: enterFolder() comes first. */
 export function socketPath(dir: string): string {
@@ -68,6 +82,8 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   /** The commands told to go on with this server: it doesn't end while one is connected */
   const users = new Set<Socket>();
   let ending = false;
+  const id = randomBytes(ID_LENGTH / 2).toString("hex");
+  writeFileSync(idFile(dir), id);
   const path = socketPath(dir);
   // Only the holder of the lock gets here, so a socket file is left from a crash
   if (process.platform !== "win32") rmSync(path, { force: true });
@@ -91,7 +107,7 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
           users.delete(socket);
           lastUsed = Date.now();
         });
-        socket.write(STAY);
+        socket.write(id);
         hear(socket, rest);
       } else if (line === "mcp") {
         serveStdio(() => app.server(running), { transport: new StdioServerTransport(rest, socket) });
@@ -102,7 +118,7 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
         );
       } else if (line === "reset") {
         store.clear();
-        stop(socket, "done");
+        stop(socket, id);
       } else socket.destroy();
     });
   }

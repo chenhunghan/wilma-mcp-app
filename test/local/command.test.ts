@@ -2,13 +2,14 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { connect } from "node:net";
+import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { lock } from "../../src/local/storage.js";
 import { LIMITS } from "../../src/vault.js";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -123,11 +124,21 @@ describe("the command on the owner's own computer", () => {
     expect(await all[1].call("wilma_account")).toContain('"connected":false');
   });
 
+  it("starts no second server while one has the lock, and doesn't wait for that one forever", async () => {
+    mkdirSync(dir);
+    const server = lock(join(dir, "lock"))!;
+    expect(await run(["serve"])).toEqual({ code: 0, out: "", err: "" });
+    env["LOCAL_ANSWER_MS"] = "500";
+    expect(await run(["reset"])).toMatchObject({ code: 1, out: "", err: expect.stringContaining("doesn't answer") });
+    server.release();
+    expect((await run(["reset"])).code).toBe(0);
+  });
+
   it("keeps its data and address over a crash, for this user only", async () => {
     const a = await assistant();
     const [link, origin] = [await a.link(), await a.origin()];
     expect((await post(link, { "new-pin": "4821", again: "4821" })).status).toBe(303);
-    for (const [file, mode] of [["", 0o700], ["data.sqlite", 0o600], ["lock", 0o600], ["server.sock", 0o700]] as const) {
+    for (const [file, mode] of [["", 0o700], ["data.sqlite", 0o600], ["lock", 0o600], ["server.id", 0o600], ["server.sock", 0o700]] as const) {
       expect((statSync(join(dir, file)).mode & 0o777).toString(8), file || "folder").toBe(mode.toString(8));
     }
     process.kill(running()[0], "SIGKILL");
@@ -141,8 +152,8 @@ describe("the command on the owner's own computer", () => {
 
   it("gives an assistant that reads slowly the whole answer, also when the server ends", async () => {
     expect((await run(["setup"])).code).toBe(0);
-    // It reads nothing for two seconds, and the answers are a little more than a pipe holds
-    const child = spawn("/bin/sh", ["-c", '"$0" "$1" | { sleep 2; cat; }', process.execPath, COMMAND], { env });
+    // It reads nothing for four seconds, and the answers are a little more than a pipe holds
+    const child = spawn("/bin/sh", ["-c", '"$0" "$1" | { sleep 4; cat; }', process.execPath, COMMAND], { env });
     started.push(child);
     let out = "";
     child.stdout.on("data", (d) => (out += d));
@@ -151,7 +162,8 @@ describe("the command on the owner's own computer", () => {
     for (const message of [{ id: 0, method: "initialize", params }, ...ids.map((id) => ({ id, method: "ping" }))]) {
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
     }
-    await delay(1200);
+    // By now the server has answered all of them, also on a slow computer
+    await delay(3000);
     process.kill(running()[0], "SIGKILL");
     await new Promise((done) => child.once("close", done));
     expect(out.trim().split("\n").map((line) => JSON.parse(line).id)).toEqual([0, ...ids]);
@@ -249,14 +261,14 @@ describe.skipIf(process.platform === "win32")("its connections", () => {
       },
     };
   }
-  const goesOn = { answer: "y", ended: false };
+  const goesOn = () => ({ answer: readFileSync(join(dir, "server.id"), "utf8"), ended: false });
 
   it("don't end the server for a newer version once it told another command to go on", async () => {
     expect((await run(["setup"])).code).toBe(0);
     const [one, newer] = [await dial(), await dial()];
     await one.say(`version ${pkg.version}`);
     await newer.say("version 99.0.0");
-    expect([one.seen, newer.seen]).toEqual([goesOn, goesOn]);
+    expect([one.seen, newer.seen]).toEqual([goesOn(), goesOn()]);
     expect(running()).toHaveLength(1);
   });
 
@@ -266,7 +278,36 @@ describe.skipIf(process.platform === "win32")("its connections", () => {
     await Promise.all([newer.say("version 99.0.0"), ...others.map((c) => c.say(`version ${pkg.version}`))]);
     // The newer one may also have come second: then the server stays for all
     if (newer.seen.ended) await until(() => running().length === 0);
-    expect(others.map((c) => c.seen)).toEqual(others.map(() => (newer.seen.ended ? { answer: "", ended: true } : goesOn)));
+    expect(others.map((c) => c.seen)).toEqual(others.map(() => (newer.seen.ended ? { answer: "", ended: true } : goesOn())));
+  });
+});
+
+describe("another program that answers in the server's place", () => {
+  it("isn't trusted: not with the owner's login, and not that it forgot everything", async () => {
+    const a = await assistant();
+    await post(await a.link(), { "new-pin": "secret-pin-4821", again: "secret-pin-4821" });
+    process.kill(running()[0], "SIGKILL");
+    await until(() => running().length === 0);
+    const path = relative(process.cwd(), join(dir, "server.sock"));
+    rmSync(path);
+    const heard: string[] = [];
+    const impostor = createServer((socket) => {
+      socket.on("error", () => undefined).on("data", (line) => {
+        heard.push(String(line).split(" ")[0].trim());
+        if (String(line) === "setup\n") socket.end("http://evil.example/signin");
+        else if (String(line) === "reset\n") socket.end("x".repeat(32));
+        else socket.write("x".repeat(32));
+      });
+    });
+    await new Promise<void>((done) => impostor.listen(path, done));
+    try {
+      expect(await run(["reset"])).toMatchObject({ code: 0 });
+      expect(readFileSync(join(dir, "data.sqlite")).includes("secret-pin")).toBe(false);
+      expect((await run(["setup"])).out).toMatch(/^Opening http:\/\/127\.0\.0\.1:/);
+      expect(new Set(heard)).toEqual(new Set(["reset", "version"]));
+    } finally {
+      impostor.close();
+    }
   });
 });
 
