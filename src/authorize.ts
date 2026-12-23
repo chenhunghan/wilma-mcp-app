@@ -55,7 +55,7 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
   } catch (err) {
     // Errors go back to a chat app we know or to the user's own computer; any
     // other registered address would make this server an open redirect
-    if (err instanceof AuthorizationError && err.redirectTo && trustedRedirect(err.redirectTo)) {
+    if (err instanceof AuthorizationError && err.redirectTo && trustedRedirect(err.redirectUri ?? "")) {
       return Response.redirect(err.redirectTo, 302);
     }
     return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
@@ -99,16 +99,20 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
   });
 }
 
-/** A chat app's callback we know, or a loopback address (an app on the user's own computer). */
-export function trustedRedirect(url: string): boolean {
+/**
+ * A registered address that errors may go back to: a chat app's callback we
+ * know, whole, as on the consent page, or a loopback address (an app on the
+ * user's own computer), as the OAuth library counts them.
+ */
+export function trustedRedirect(redirectUri: string): boolean {
+  if (KNOWN_REDIRECTS.includes(redirectUri)) return true;
   let u: URL;
   try {
-    u = new URL(url);
+    u = new URL(redirectUri);
   } catch {
     return false;
   }
-  if (KNOWN_REDIRECTS.includes(`${u.origin}${u.pathname}`)) return true;
-  return u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  return /^https?:$/.test(u.protocol) && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(u.hostname);
 }
 
 async function limitStarts(request: Request, env: Env): Promise<Response | null> {

@@ -32,14 +32,18 @@ describe("signed values", () => {
 });
 
 describe("OAuth error redirects", () => {
-  it("go only to known chat apps and loopback addresses", () => {
-    expect(trustedRedirect("https://claude.ai/api/mcp/auth_callback?error=access_denied&state=x")).toBe(true);
-    expect(trustedRedirect("http://localhost:33418/callback?error=x")).toBe(true);
-    expect(trustedRedirect("http://127.0.0.1:9/cb")).toBe(true);
-    expect(trustedRedirect("https://evil.example/phish?error=x")).toBe(false);
-    expect(trustedRedirect("https://claude.ai/somewhere-else?error=x")).toBe(false);
-    expect(trustedRedirect("http://localhost.evil.example/cb")).toBe(false);
-    expect(trustedRedirect("not a url")).toBe(false);
+  it("go only to the exact callbacks the page calls known, and to loopback addresses", () => {
+    expect(trustedRedirect("https://claude.ai/api/mcp/auth_callback")).toBe(true);
+    expect(trustedRedirect("https://claude.ai/api/mcp/auth_callback?to=x")).toBe(false);
+    expect(trustedRedirect("https://claude.ai/api/mcp/auth_callback/")).toBe(false);
+    expect(trustedRedirect("https://claude.ai/somewhere-else")).toBe(false);
+    expect(trustedRedirect("https://evil.example/phish")).toBe(false);
+    for (const local of ["http://localhost:33418/callback", "https://localhost/cb", "http://127.0.0.1:9/cb?a=b", "http://127.8.0.2/cb", "http://[::1]:9/cb"]) {
+      expect(trustedRedirect(local), local).toBe(true);
+    }
+    for (const other of ["http://localhost.evil.example/cb", "http://127.0.0.1.evil.example/cb", "http://localhost@evil.example/cb", "http://128.0.0.1/cb", "app://localhost/cb", "not a url", ""]) {
+      expect(trustedRedirect(other), other).toBe(false);
+    }
   });
 });
 
