@@ -164,6 +164,24 @@ async function continueSignIn(request: Request, env: Env): Promise<Response> {
   return res;
 }
 
+/**
+ * Saves a step and shows it. If another request moved the sign-in on since this
+ * one loaded it (at `loaded`), nothing is saved and the page shows where the
+ * sign-in is now; `error` too, if it's about that same step.
+ */
+async function showStep(
+  env: Env,
+  id: string,
+  tx: SignInTransaction,
+  loaded: SignInTransaction["stage"],
+  error?: string,
+): Promise<Response> {
+  const vault = vaultOf(env);
+  if (await vault.updateSignIn(id, tx, loaded)) return render(id, tx, error);
+  const current = await vault.getSignIn(id);
+  return current ? render(id, current, current.stage === tx.stage ? error : undefined) : endedPage(tx);
+}
+
 async function signInStep(
   request: Request,
   env: Env,
@@ -175,13 +193,14 @@ async function signInStep(
   // Another tab or an earlier click used the link. That click may still be
   // saving this sign-in's login, so the sign-in is left to it.
   if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage();
+  // An earlier step's form, sent again: show the step it's at. "Which Wilma?"
+  // sent again would log in to the one picked before, not the one picked now.
+  if ((tx.stage === "wilma" && !form.has("school")) || (tx.stage === "mfa" && !form.has("code"))) return render(id, tx);
+  const loaded = tx.stage;
 
   if (tx.stage === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
-    if (!check.ok) {
-      await vault.updateSignIn(id, tx);
-      return render(id, tx, pinError(check));
-    }
+    if (!check.ok) return showStep(env, id, tx, loaded, pinError(check));
     // Already logged in to Wilma (e.g. connecting a second app): done, unless
     // the owner asked to log in again (another account, a new password). A
     // sign-in link is for logging in again, so it always goes on.
@@ -192,8 +211,7 @@ async function signInStep(
       tx.school = { url: info.baseUrl, name: info.label ?? info.baseUrl };
       tx.username = info.username;
     }
-    await vault.updateSignIn(id, tx);
-    return render(id, tx);
+    return showStep(env, id, tx, loaded);
   }
 
   if (tx.stage === "wilma" || tx.stage === "school") {
@@ -211,15 +229,13 @@ async function signInStep(
       if ("error" in resolved) {
         tx.stage = "wilma";
         delete tx.school;
-        await vault.updateSignIn(id, tx);
-        return render(id, tx, resolved.error);
+        return showStep(env, id, tx, loaded, resolved.error);
       }
       if ("choices" in resolved) {
         tx.stage = "school";
         tx.choices = resolved.choices;
         delete tx.school;
-        await vault.updateSignIn(id, tx);
-        return render(id, tx);
+        return showStep(env, id, tx, loaded);
       }
       tx.school = resolved.school;
     }
@@ -238,7 +254,7 @@ async function signInStep(
     if (saved) tx.username = saved.username;
     delete tx.choices;
     tx.stage = "wilma";
-    return attemptLogin(env, id, tx, password);
+    return attemptLogin(env, id, tx, loaded, password);
   }
 
   // stage "mfa": the code, or the setup key that makes codes
@@ -248,7 +264,7 @@ async function signInStep(
     return render(id, tx, "That setup key isn't valid. It's the letters and digits shown when you set up the authenticator app (not the 6-digit code).");
   }
   if (!key && !/^\d{6}$/.test(typed)) return render(id, tx, "Enter the 6-digit code from your authenticator app.");
-  return attemptLogin(env, id, tx, tx.password ?? "", key || undefined, typed);
+  return attemptLogin(env, id, tx, loaded, tx.password ?? "", key || undefined, typed);
 }
 
 /** One Wilma login from the page, reserved against the limits before it's made. */
@@ -256,6 +272,7 @@ async function attemptLogin(
   env: Env,
   id: string,
   tx: SignInTransaction,
+  loaded: SignInTransaction["stage"],
   password: string,
   setupKey?: string,
   code?: string,
@@ -264,10 +281,11 @@ async function attemptLogin(
   const turn = await vault.reserveWilmaLogin(id, tx.linkNonce);
   if (!turn.ok) {
     if (turn.scope === "server") {
-      await vault.updateSignIn(id, tx);
-      return render(
+      return showStep(
+        env,
         id,
         tx,
+        loaded,
         `Too many Wilma logins from this server lately. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.`,
       );
     }
@@ -294,13 +312,11 @@ async function attemptLogin(
       tx.stage = "mfa";
       // The login with the code needs the password again; the transaction is sealed and expires
       tx.password = password;
-      await vault.updateSignIn(id, tx);
-      return render(id, tx);
+      return showStep(env, id, tx, loaded);
     }
     client = result.client;
   } catch (err) {
-    await vault.updateSignIn(id, tx);
-    return render(id, tx, loginError(err, inMfa, !!setupKey));
+    return showStep(env, id, tx, loaded, loginError(err, inMfa, !!setupKey));
   }
   // The link is used up before anything is saved: of two sign-ins it opened, or
   // two clicks on one, that reach this point together, one saves and the other
@@ -319,9 +335,7 @@ async function attemptLogin(
     client.exportSession(),
     inMfa,
   );
-  if (!saved) {
-    return errorPage("This sign-in ended while Wilma answered (another tab finished it, or the login was deleted in Settings). Nothing was saved.", 409);
-  }
+  if (!saved) return endedPage(tx);
   return finish(env, id, tx, true);
 }
 
@@ -389,7 +403,7 @@ async function finish(env: Env, id: string, tx: SignInTransaction, claimed = fal
   if (!claimed && !(await vaultOf(env).deleteSignIn(id))) {
     return page({
       title: "Already done",
-      body: `<h1>Already done</h1><p>This sign-in finished in another tab or with an earlier click. Go back to your chat app.</p>`,
+      body: `<h1>Already done</h1><p>This sign-in finished in another tab or with an earlier click. Go back to your chat app, and connect again if it isn't connected.</p>`,
       status: 400,
       headers: { "Set-Cookie": clear },
     });
@@ -503,6 +517,18 @@ function foldName(name: string): string {
 
 function errorPage(message: string, status: number): Response {
   return page({ title: "Can't continue", body: `<h1>Can't continue</h1><p>${escapeHtml(message)}</p>`, status });
+}
+
+/** The sign-in is gone. After a double click the browser shows this, not the first click's page: say how to go on. */
+function endedPage(tx: SignInTransaction): Response {
+  const next =
+    tx.kind === "signin"
+      ? "Go back to your chat and ask again."
+      : "Go back to your chat app, and connect again if it isn't connected.";
+  return errorPage(
+    `This sign-in already ended: an earlier click or another tab finished it, or the login was deleted in Settings. ${next}`,
+    409,
+  );
 }
 
 function linkUsedPage(): Response {

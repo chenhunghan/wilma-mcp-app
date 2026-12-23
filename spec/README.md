@@ -9,8 +9,8 @@ Each model is a small hand-written abstraction of the code it names, not the
 code itself: when that code changes, change the model with it. Each model's
 header names the tests that run the same steps against the real code.
 
-Every `const BROKEN_… = false` switch puts back one bug that a model found
-(December 2026). `scripts/check-models.mjs` checks that each model holds, and
+Every `const BROKEN_… = false` switch puts back one bug, found by a model or by
+reading the code (December 2026), or takes away one check. `scripts/check-models.mjs` checks that each model holds, and
 that it fails with each switch turned on alone, so a model that checks
 nothing can't pass.
 
