@@ -1,6 +1,7 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import * as os from "node:os";
+import { brotliCompressSync, gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchPublic, isPublicAddress } from "../../src/local/public-fetch.js";
 import { readResponseCapped } from "../../src/vendor/wilmai/downloads.js";
@@ -142,6 +143,31 @@ describe("opening a link", () => {
     const stops = await site((_req, res) => void res.writeHead(200).write("half"));
     const res = await fetchPublic(new URL(`http://a.example:${stops}/`), network({ "a.example": [["127.0.0.1"]] }, 100));
     await expect(res.text()).rejects.toThrow();
+  });
+
+  it.each(["HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n", ""])("gives up on a site that ends without an answer: %j", async (says) => {
+    const port = await listen(createTcpServer((socket) => void socket.on("error", () => undefined).once("data", () => (says ? socket.write(says) : socket.end()))));
+    // Long before the time limit
+    await expect(fetchPublic(new URL(`http://a.example:${port}/`), network({ "a.example": [["127.0.0.1"]] }, 60_000))).rejects.toThrow();
+  });
+
+  it("unpacks a file that the site sends packed all the same, like fetch() on Cloudflare", async () => {
+    const file = Buffer.from("PDF ä ".repeat(5_000));
+    const packed: Record<string, Buffer> = { gzip: gzipSync(file), br: brotliCompressSync(file), half: gzipSync(file).subarray(0, 60), huge: gzipSync(Buffer.alloc(51 * 1024 * 1024)) };
+    let closed = 0;
+    const port = await site((req, res) => {
+      const name = req.url!.slice(1);
+      res.once("close", () => closed++);
+      res.writeHead(200, { "Content-Encoding": name === "br" ? "br" : "gzip", "Content-Type": "application/pdf" }).write(packed[name]);
+      // The last one goes on for as long as someone reads
+      if (name !== "huge") res.end();
+    });
+    const get = (name: string) => fetchPublic(new URL(`http://a.example:${port}/${name}`), network({ "a.example": [["127.0.0.1"]] }));
+    for (const name of ["gzip", "br"]) expect((await readResponseCapped(await get(name))).equals(file), name).toBe(true);
+    await expect(readResponseCapped(await get("half"))).rejects.toThrow();
+    // The limit counts what it unpacks to
+    await expect(readResponseCapped(await get("huge"))).rejects.toThrow(/50 MB/);
+    await vi.waitFor(() => expect(closed).toBe(4));
   });
 
   it("stops an endless file at the tools' size limit", async () => {

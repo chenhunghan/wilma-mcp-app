@@ -11,7 +11,8 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { networkInterfaces } from "node:os";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
+import { createBrotliDecompress, createGunzip } from "node:zlib";
 import { DOWNLOAD_TIMEOUT_MS } from "@wilm-ai/wilma-client/core";
 
 /** As fetch() follows them */
@@ -108,6 +109,8 @@ function connect(url: URL, { lookup, isPublic, timeoutMs }: Network): Promise<In
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url.href, options, resolve);
     request.on("timeout", () => request.destroy(new Error(`${url.host} didn't answer in time`)));
     request.on("error", reject);
+    // Without an answer or an error, as when the site switches to another protocol. After an answer it changes nothing.
+    request.on("close", () => reject(new Error(`${url.host} ended the connection without an answer`)));
     request.end();
   });
 }
@@ -117,5 +120,13 @@ function toResponse(answer: IncomingMessage, status: number): Response {
   for (let i = 0; i < answer.rawHeaders.length; i += 2) headers.append(answer.rawHeaders[i], answer.rawHeaders[i + 1]);
   const empty = status === 204 || status === 205 || status === 304;
   if (empty) answer.resume();
-  return new Response(empty ? null : (Readable.toWeb(answer) as unknown as ReadableStream<Uint8Array>), { status, headers });
+  return new Response(empty ? null : (Readable.toWeb(unpacked(answer)) as unknown as ReadableStream<Uint8Array>), { status, headers });
+}
+
+/** Some sites pack files though they're asked not to. These two are what fetch() unpacks on Cloudflare. */
+function unpacked(answer: IncomingMessage): Readable {
+  const packed = answer.headers["content-encoding"];
+  const unpack = packed === "gzip" ? createGunzip() : packed === "br" ? createBrotliDecompress() : null;
+  // Either end that stops, stops the other
+  return unpack ? pipeline(answer, unpack, () => undefined) : answer;
 }
