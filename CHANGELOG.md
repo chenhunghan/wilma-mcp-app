@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.5.0...wilma-mcp-app-v0.5.1) (2026-12-23)
+
+
+### Documentation
+
+* make the project easier to find, and list releases in the MCP registry ([#24](https://github.com/chenhunghan/wilma-mcp-app/issues/24)) ([f16497e](https://github.com/chenhunghan/wilma-mcp-app/commit/f16497e5730fa588b96ba62d47bdc53efe013aca))
+
 ## [0.5.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.4.1...wilma-mcp-app-v0.5.0) (2026-12-23)
 
 
