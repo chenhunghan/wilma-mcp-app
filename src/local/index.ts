@@ -25,7 +25,7 @@ const dial = () =>
     socket.once("connect", () => done(socket)).once("error", () => done(null));
   });
 
-/** What the server says, "" when it ends instead. */
+/** What the server says until it ends the connection. */
 async function ask(socket: Socket, what: string): Promise<string> {
   let answer = "";
   socket.write(`${what}\n`);
@@ -37,13 +37,18 @@ async function ask(socket: Socket, what: string): Promise<string> {
   return answer;
 }
 
-/** A connection to the server, started if needed, or again if an older version was running for nobody. */
+/** A connection to a server that stays; null when there's none, or when it ends for this newer version. */
+async function enter(): Promise<Socket | null> {
+  const socket = await dial();
+  socket?.write(`version ${app.version}\n`);
+  const stays = socket && (await new Promise<boolean>((done) => socket.once("data", () => done(true)).once("close", () => done(false))));
+  return stays ? socket : null;
+}
+
+/** A connection to the server, started if needed. */
 async function reach(): Promise<Socket> {
-  const running = await dial();
-  if (running && (await ask(running, `version ${app.version}`))) {
-    const socket = await dial();
-    if (socket) return socket;
-  }
+  const running = await enter();
+  if (running) return running;
   let error = "";
   let ended: number | undefined;
   const start = () => {
@@ -67,7 +72,7 @@ async function reach(): Promise<Socket> {
   };
   let child = start();
   for (const end = Date.now() + START_MS; Date.now() < end && !ended; await delay(50)) {
-    const socket = await dial();
+    const socket = await enter();
     if (socket) {
       child.stderr.destroy();
       child.unref();

@@ -2,8 +2,9 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -19,7 +20,7 @@ const NO_INTERNET = `--import ${pathToFileURL(resolve("test/support/no-internet.
 let home: string;
 let dir: string;
 let env: NodeJS.ProcessEnv;
-const started: ChildProcess[] = [];
+const started: Pick<ChildProcess, "kill">[] = [];
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "wilma-"));
@@ -196,6 +197,44 @@ describe("the command on the owner's own computer", () => {
     const c = await assistant({ command: newer });
     expect(await settings(await c.origin())).toBe("99.0.0");
     expect(running()).toHaveLength(1);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("its connections", () => {
+  /** A connection as the command makes it: what the server answered so far, and whether it ended it. */
+  async function dial() {
+    // Relative, as in the command: a socket's path can't be long
+    const socket = connect(relative(process.cwd(), join(dir, "server.sock")));
+    started.push({ kill: () => !!socket.destroy() });
+    const seen = { answer: "", ended: false };
+    socket.on("data", (d) => (seen.answer += d)).on("close", () => (seen.ended = true));
+    await until(() => !socket.connecting);
+    return {
+      seen,
+      say: async (line: string) => {
+        socket.write(`${line}\n`);
+        await until(() => seen.answer !== "" || seen.ended);
+      },
+    };
+  }
+  const goesOn = { answer: "y", ended: false };
+
+  it("don't end the server for a newer version once it told another command to go on", async () => {
+    expect((await run(["setup"])).code).toBe(0);
+    const [one, newer] = [await dial(), await dial()];
+    await one.say(`version ${pkg.version}`);
+    await newer.say("version 99.0.0");
+    expect([one.seen, newer.seen]).toEqual([goesOn, goesOn]);
+    expect(running()).toHaveLength(1);
+  });
+
+  it("tell no command to go on with a server that's ending", async () => {
+    expect((await run(["setup"])).code).toBe(0);
+    const [newer, ...others] = await Promise.all([1, 2, 3, 4, 5].map(dial));
+    await Promise.all([newer.say("version 99.0.0"), ...others.map((c) => c.say(`version ${pkg.version}`))]);
+    // The newer one may also have come second: then the server stays for all
+    if (newer.seen.ended) await until(() => running().length === 0);
+    expect(others.map((c) => c.seen)).toEqual(others.map(() => (newer.seen.ended ? { answer: "", ended: true } : goesOn)));
   });
 });
 
