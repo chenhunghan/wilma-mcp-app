@@ -172,11 +172,9 @@ async function signInStep(
   tx: SignInTransaction,
 ): Promise<Response> {
   const vault = vaultOf(env);
-  // Another tab finished with this link meanwhile
-  if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) {
-    await vault.deleteSignIn(id);
-    return linkUsedPage();
-  }
+  // Another tab or an earlier click used the link. That click may still be
+  // saving this sign-in's login, so the sign-in is left to it.
+  if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage();
 
   if (tx.stage === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
@@ -273,11 +271,11 @@ async function attemptLogin(
         `Too many Wilma logins from this server lately. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.`,
       );
     }
-    await vault.deleteSignIn(id);
-    if (tx.linkNonce) await vault.consumeLinkNonce(tx.linkNonce);
+    // Refused, not ended: a login made before this one may still finish the
+    // sign-in. A link's count outlasts the link, so there's no sixth try.
     return errorPage(
       tx.kind === "signin"
-        ? "Too many attempts. Ask in your chat for a new sign-in link."
+        ? "Too many attempts. Go back to your chat and ask again: you get a new sign-in link if you still need one."
         : "Too many attempts. Go back to your chat app and connect again.",
       429,
     );
@@ -304,12 +302,10 @@ async function attemptLogin(
     await vault.updateSignIn(id, tx);
     return render(id, tx, loginError(err, inMfa, !!setupKey));
   }
-  // The link is used up before anything is saved: of two sign-ins it opened
-  // that reach this point together, one saves and the other stops
-  if (tx.linkNonce && !(await vault.consumeLinkNonce(tx.linkNonce))) {
-    await vault.deleteSignIn(id);
-    return linkUsedPage();
-  }
+  // The link is used up before anything is saved: of two sign-ins it opened, or
+  // two clicks on one, that reach this point together, one saves and the other
+  // stops, leaving the sign-in to the one that saves
+  if (tx.linkNonce && !(await vault.consumeLinkNonce(tx.linkNonce))) return linkUsedPage();
 
   const saved = await vault.saveLoginFor(
     id,

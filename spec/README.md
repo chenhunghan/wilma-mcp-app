@@ -24,4 +24,7 @@ Known and accepted (not modelled as rules):
   the start).
 - Two booking calls at once for two slots can both post; Wilma decides.
 - "5 Wilma logins per sign-in" renews after 15 minutes while the sign-in is
-  used; the server-wide 10 per 15 minutes still holds.
+  used, also after a sixth was refused; the server-wide 10 per 15 minutes
+  still holds. The 5 per link don't renew: their count outlasts the link.
+- A sign-in whose link another one used up stays stored, sealed, until its own
+  15 minutes are over.

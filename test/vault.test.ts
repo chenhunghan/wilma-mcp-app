@@ -113,6 +113,18 @@ describe("Vault", () => {
     expect(await vault.reserveWilmaLogin("c")).toMatchObject({ ok: false, scope: "server" });
   });
 
+  it("keeps a link's 5 logins used for as long as the link lives", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    const { nonce } = (await vault.issueLinkNonce())!;
+    for (let i = 0; i < LIMITS.maxAttempts; i++) expect((await vault.reserveWilmaLogin(`a${i}`, nonce)).ok).toBe(true);
+    now += LIMITS.signInMs - 1;
+    expect(await vault.peekLinkNonce(nonce)).toBe(true);
+    expect(await vault.reserveWilmaLogin("late", nonce)).toMatchObject({ ok: false, scope: "signin" });
+    now += 1;
+    expect(await vault.peekLinkNonce(nonce)).toBe(false);
+  });
+
   it("limits sign-in links per hour", async () => {
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
     for (let i = 0; i < LIMITS.maxLinksPerHour; i++) expect(await vault.issueLinkNonce()).not.toBeNull();
