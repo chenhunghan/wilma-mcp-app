@@ -27,21 +27,39 @@ describe("release-please", () => {
   // GitHub refuses workflow files from tokens without the workflow scope,
   // so a person adds this file; the check runs once it's there.
   const workflow = ".github/workflows/release-please.yml";
+  /** Each job of the workflow, as text */
+  const jobs = (): Record<string, string> => {
+    const [, ...parts] = read(workflow).split("\njobs:\n")[1].split(/^ {2}([\w-]+):$/m);
+    return Object.fromEntries(parts.flatMap((name, i) => (i % 2 ? [] : [[name, parts[i + 1]]])));
+  };
+  const upstream = "github.repository == 'chenhunghan/wilma-mcp-app'";
+
   it.skipIf(!existsSync(workflow))("runs only upstream", () => {
-    expect(read(workflow)).toContain(
-      "if: github.repository == 'chenhunghan/wilma-mcp-app'",
-    );
+    expect(jobs()["release-please"]).toContain(`\n    if: ${upstream}\n`);
   });
 
-  it.skipIf(!existsSync(workflow))("publishes to npm upstream only, for a release only, and without a stored token", () => {
-    const job = read(workflow).split("\n  npm:\n")[1];
-    expect(job).toContain("if: github.repository == 'chenhunghan/wilma-mcp-app' && needs.release-please.outputs.release_created == 'true'\n");
-    expect(job).toContain("id-token: write");
-    expect(job).toContain("run: npm publish --access public\n");
+  it.skipIf(!existsSync(workflow))("packs and publishes only what was released, and without a stored token", () => {
+    const { package: pack, npm } = jobs();
+    for (const job of [pack, npm]) expect(job).toContain(`\n    if: ${upstream} && needs.release-please.outputs.release_created == 'true'\n`);
+    expect(pack).toContain("ref: ${{ needs.release-please.outputs.tag_name }}\n");
+    expect(pack).toContain("run: npx vitest run test/local\n");
     expect(read(workflow)).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN/);
     // npm refuses a trusted publish from another repository than the package names
     expect(pkg.repository.url).toBe("git+https://github.com/chenhunghan/wilma-mcp-app.git");
     expect(pkg.private).toBeUndefined();
+  });
+
+  it.skipIf(!existsSync(workflow))("runs no dependency's code where publishing is allowed", () => {
+    const { "release-please": release, package: pack, npm } = jobs();
+    expect(pack).toContain("permissions:\n      contents: read\n    steps:");
+    expect(npm).toContain("permissions:\n      id-token: write\n    steps:");
+    expect(release + pack).not.toContain("id-token");
+    // Only GitHub's own actions, and npm itself
+    expect([...npm.matchAll(/- (?:name: .*\n +)?(uses|run): (.*)/g)].map((m) => m[2])).toEqual([
+      "actions/setup-node@v7",
+      "actions/download-artifact@v8",
+      "npm publish ./wilma-mcp-app-*.tgz --access public",
+    ]);
   });
 });
 

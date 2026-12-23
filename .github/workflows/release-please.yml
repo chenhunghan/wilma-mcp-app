@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - name: Release Please
         id: release
@@ -28,27 +29,50 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Trusted publishing: npm knows this repository and workflow file (set on
-  # npmjs.com, the package's Settings), so there's no token to keep or leak
-  npm:
+  package:
     needs: release-please
     if: github.repository == 'chenhunghan/wilma-mcp-app' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      id-token: write
     steps:
+      # What was released, not what main has by now
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
           persist-credentials: false
-      # Trusted publishing needs npm 11.5.1 or newer, which Node.js 24 has.
-      # No cache: the package is built from what this run installs.
+      # No cache: the package is built from what this run installs
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx vitest run test/local
+      # Builds the command first (prepack)
+      - run: npm pack
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: wilma-mcp-app-*.tgz
+          if-no-files-found: error
+
+  # A job of its own, so no dependency's code runs where publishing is allowed.
+  # Trusted publishing: npm knows this repository and workflow file (set on
+  # npmjs.com, the package's Settings), so there's no token to keep or leak.
+  npm:
+    needs: [release-please, package]
+    if: github.repository == 'chenhunghan/wilma-mcp-app' && needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      # Trusted publishing needs npm 11.5.1 or newer, which Node.js 24 has
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npx vitest run test/local
-      # Builds the command first (prepack)
-      - run: npm publish --access public
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: npm publish ./wilma-mcp-app-*.tgz --access public
