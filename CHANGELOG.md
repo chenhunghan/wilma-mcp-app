@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.4.1...wilma-mcp-app-v0.5.0) (2026-12-23)
+
+
+### Features
+
+* pages that ask one thing at a time ([#22](https://github.com/chenhunghan/wilma-mcp-app/issues/22)) ([bd6546c](https://github.com/chenhunghan/wilma-mcp-app/commit/bd6546cbc626d325a46ad015c613f6b0c56248c1))
+* run on your own computer with npx -y wilma-mcp-app ([#21](https://github.com/chenhunghan/wilma-mcp-app/issues/21)) ([5e716dc](https://github.com/chenhunghan/wilma-mcp-app/commit/5e716dceabe5f8032262b40c7148f6711889e799))
+
 ## [0.4.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.4.0...wilma-mcp-app-v0.4.1) (2026-12-23)
 
 

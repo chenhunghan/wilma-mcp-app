@@ -1,6 +1,6 @@
 {
   "name": "wilma-mcp-app",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Wilma (Finnish school system) as an MCP server for ChatGPT, Muse, Claude and other assistants. Runs on your own computer or in your own Cloudflare account. Built on WilmAI; unofficial.",
   "homepage": "https://github.com/chenhunghan/wilma-mcp-app#readme",
   "bugs": "https://github.com/chenhunghan/wilma-mcp-app/issues",
