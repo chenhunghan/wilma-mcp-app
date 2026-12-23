@@ -60,7 +60,8 @@ async function until(happens: () => boolean): Promise<void> {
 
 function run(args: string[], command = COMMAND): Promise<{ code: number; out: string; err: string }> {
   return new Promise((done) => {
-    execFile(process.execPath, [command, ...args], { env }, (error, out, err) => done({ code: Number(error?.code ?? 0), out, err }));
+    // One that waits forever is ended, with a code of its own
+    execFile(process.execPath, [command, ...args], { env, timeout: 15_000 }, (error, out, err) => done({ code: error ? Number(error.code ?? -1) : 0, out, err }));
   });
 }
 
@@ -126,7 +127,7 @@ describe("the command on the owner's own computer", () => {
     const a = await assistant();
     const [link, origin] = [await a.link(), await a.origin()];
     expect((await post(link, { "new-pin": "4821", again: "4821" })).status).toBe(303);
-    for (const [file, mode] of [["", 0o700], ["data.sqlite", 0o600], ["server.sock", 0o700]] as const) {
+    for (const [file, mode] of [["", 0o700], ["data.sqlite", 0o600], ["lock", 0o600], ["server.sock", 0o700]] as const) {
       expect((statSync(join(dir, file)).mode & 0o777).toString(8), file || "folder").toBe(mode.toString(8));
     }
     process.kill(running()[0], "SIGKILL");
@@ -136,6 +137,36 @@ describe("the command on the owner's own computer", () => {
     expect(await b.origin()).toBe(origin);
     // The link and the PIN are still there: the page goes on to Wilma
     expect(await text(link)).toContain("Log in to Wilma");
+  });
+
+  it("gives an assistant that reads slowly the whole answer, also when the server ends", async () => {
+    expect((await run(["setup"])).code).toBe(0);
+    // It reads nothing for two seconds, and the answers are a little more than a pipe holds
+    const child = spawn("/bin/sh", ["-c", '"$0" "$1" | { sleep 2; cat; }', process.execPath, COMMAND], { env });
+    started.push(child);
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    const ids = Array.from({ length: 1900 }, (_, i) => i + 1);
+    const params = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } };
+    for (const message of [{ id: 0, method: "initialize", params }, ...ids.map((id) => ({ id, method: "ping" }))]) {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    }
+    await delay(1200);
+    process.kill(running()[0], "SIGKILL");
+    await new Promise((done) => child.once("close", done));
+    expect(out.trim().split("\n").map((line) => JSON.parse(line).id)).toEqual([0, ...ids]);
+  });
+
+  it("doesn't wait forever for a server that hangs, and says so", async () => {
+    await assistant();
+    const [pid] = running();
+    process.kill(pid, "SIGSTOP");
+    env["LOCAL_ANSWER_MS"] = "500";
+    const hangs = { code: 1, out: "", err: "wilma-mcp-app is running but doesn't answer. Restart this computer and try again.\n" };
+    const kept = `Your PIN and Wilma login may still be on this computer, in ${dir}. `;
+    expect(await Promise.all([run([]), run(["setup"]), run(["reset"])])).toEqual([hangs, hangs, { ...hangs, err: kept + hangs.err }]);
+    process.kill(pid, "SIGCONT");
+    expect((await run(["reset"])).code).toBe(0);
   });
 
   it("ends when no assistant and no page needs it", async () => {
@@ -381,10 +412,23 @@ describe("reset", () => {
     expect(files()).not.toMatch(/secret-pin|nonce/);
   });
 
+  it("keeps the data when it can't open it for another reason, and says so", async () => {
+    await setUp();
+    const [pid] = running();
+    process.kill(pid, "SIGKILL");
+    await until(() => !alive(pid));
+    env["NODE_OPTIONS"] = `${NO_INTERNET} --import data:text/javascript,process.getBuiltinModule=undefined`;
+    expect(await run(["reset"])).toMatchObject({ code: 1, out: "", err: expect.stringMatching(/may still be on this computer.* It needs Node\.js 22\.13 or newer/) });
+    expect(files()).toContain("secret-pin");
+    env["NODE_OPTIONS"] = NO_INTERNET;
+    expect(await run(["reset"])).toEqual(done);
+    expect(files()).not.toMatch(/secret-pin|nonce/);
+  });
+
   it("removes a file that's broken, and is fine with nothing to forget", async () => {
     expect(await run(["reset"])).toEqual(done);
     writeFileSync(join(dir, "data.sqlite"), "secret-pin, but not a database");
     expect(await run(["reset"])).toEqual(done);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(readdirSync(dir)).toEqual(["lock"]);
   });
 });

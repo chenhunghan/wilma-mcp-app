@@ -13,9 +13,11 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { app } from "./app.js";
-import { clearData, enterFolder, runDaemon, socketPath } from "./daemon.js";
+import { clearData, enterFolder, runDaemon, socketPath, STAY } from "./daemon.js";
 
 const START_MS = 15_000;
+/** The server answers at once, unless it hangs */
+const ANSWER_MS = Number(process.env["LOCAL_ANSWER_MS"] ?? 10_000);
 
 const dir = resolve(process.env[app.dirVariable] ?? join(homedir(), `.${app.name}`));
 
@@ -25,24 +27,34 @@ const dial = () =>
     socket.once("connect", () => done(socket)).once("error", () => done(null));
   });
 
-/** What the server says until it ends the connection. */
-async function ask(socket: Socket, what: string): Promise<string> {
-  let answer = "";
-  socket.write(`${what}\n`);
-  try {
-    for await (const chunk of socket) answer += String(chunk);
-  } catch {
-    return "";
-  }
-  return answer;
+const noAnswer = () => new Error(`${app.name} is running but doesn't answer. Restart this computer and try again.`);
+
+/** What the server says to this: so many characters, or all until it ends the connection. */
+function ask(socket: Socket, what: string, length = Infinity): Promise<string> {
+  return new Promise((done, failed) => {
+    let answer = "";
+    const timer = setTimeout(() => {
+      socket.destroy();
+      failed(noAnswer());
+    }, ANSWER_MS);
+    const onData = (chunk: Buffer) => {
+      answer += chunk;
+      if (answer.length >= length) end();
+    };
+    const end = () => {
+      clearTimeout(timer);
+      socket.off("data", onData).off("close", end);
+      done(answer);
+    };
+    socket.on("data", onData).once("close", end);
+    socket.write(`${what}\n`);
+  });
 }
 
 /** A connection to a server that stays; null when there's none, or when it ends for this newer version. */
 async function enter(): Promise<Socket | null> {
   const socket = await dial();
-  socket?.write(`version ${app.version}\n`);
-  const stays = socket && (await new Promise<boolean>((done) => socket.once("data", () => done(true)).once("close", () => done(false))));
-  return stays ? socket : null;
+  return socket && (await ask(socket, `version ${app.version}`, STAY.length)) ? socket : null;
 }
 
 /** A connection to the server, started if needed. */
@@ -92,6 +104,15 @@ function openInBrowser(url: string): void {
     .unref();
 }
 
+async function reset(): Promise<void> {
+  // The running server erases its own data: from outside, it could go on with what it has open
+  for (const end = Date.now() + ANSWER_MS; Date.now() < end; await delay(50)) {
+    const running = await dial();
+    if (running ? await ask(running, "reset") : clearData(dir)) return;
+  }
+  throw noAnswer();
+}
+
 async function main(command: string | undefined): Promise<void> {
   if (command !== undefined && !["setup", "reset", "serve"].includes(command)) {
     throw new Error(`Unknown command "${command}". Use setup, reset, or none (for an assistant).`);
@@ -109,12 +130,9 @@ async function main(command: string | undefined): Promise<void> {
     return;
   }
   if (command === "reset") {
-    // The running server erases its own data: from outside, it could go on with what it has open
-    for (;;) {
-      const running = await dial();
-      if (running ? await ask(running, "reset") : clearData(dir)) break;
-      await delay(50);
-    }
+    await reset().catch((err: Error) => {
+      throw new Error(`Your PIN and Wilma login may still be on this computer, in ${dir}. ${err.message}`);
+    });
     console.log("Done. Your PIN and Wilma login are deleted from this computer.");
     return;
   }
@@ -123,7 +141,11 @@ async function main(command: string | undefined): Promise<void> {
   process.stdin.pipe(socket).pipe(process.stdout);
   let done = false;
   process.stdin.once("end", () => (done = true));
-  socket.once("close", () => process.exit(done ? 0 : 1));
+  socket.once("close", () => {
+    // Not process.exit(): the assistant may still be reading the last answers. Without its input, this ends after them.
+    process.exitCode = done ? 0 : 1;
+    process.stdin.destroy();
+  });
 }
 
 main(process.argv[2]).catch((err: unknown) => {

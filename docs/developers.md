@@ -25,13 +25,13 @@ What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki)
 
 `npx wilma-mcp-app` runs the same vault, pages and tools without Cloudflare. `scripts/build-local.mjs` bundles `src/local/index.ts` and its libraries into one file, `dist/local/index.js`; that file and the libraries' licences are the npm package, which has no dependencies.
 
-- **One server for every assistant** (`daemon.ts`), as one Worker is. Each assistant starts the command (`index.ts`), which only passes MCP between its stdio and that server's socket, and starts the server if none runs. The server holds an exclusive lock on `~/.wilma-mcp-app/data.sqlite`, so there's never a second one. It ends 15 minutes after the last assistant or page (as long as a sign-in link works). A command of another version replaces a server that has no assistants.
+- **One server for every assistant** (`daemon.ts`), as one Worker is. Each assistant starts the command (`index.ts`), which only passes MCP between its stdio and that server's socket, and starts the server if none runs. The server holds an exclusive lock on `~/.wilma-mcp-app/lock`, so there's never a second one. A reset without a running server takes that lock too before it touches `data.sqlite`, and deletes the file itself only when it's broken. It ends 15 minutes after the last assistant or page (as long as a sign-in link works). A command of another version replaces a server that has no assistants.
 - **Durable Objects** (`objects.ts`, `storage.ts`, `cloudflare.ts`): the build replaces `cloudflare:workers` with a small stand-in that runs `WilmaVault` in this process over `node:sqlite`. It has only what this project uses: one instance per name, `get`, `put`, `delete`, `list`, and calls that take turns. There are no alarms and no SQL.
 - **Pages** (`web.ts`, `choose-pin.ts`): `src/site.ts` behind `node:http` on 127.0.0.1, at a port that stays the same. The first sign-in link asks the owner to choose the PIN, which takes the place of `OWNER_PIN`.
 - **`env.LOCAL`** (`src/env.ts`) tells shared code that it runs here. It leaves out connected apps, changes the PIN hint and the cookies' `Secure`, and opens bulletins' links through `public-fetch.ts`, which does what `global_fetch_strictly_public` does on Cloudflare.
 - **What isn't there:** OAuth, the setup page, `/muse.md`, the update link and the data-center check (`WILMA_ALLOWED_COLOS`).
 
-`WILMA_MCP_APP_DIR` moves the data folder and `LOCAL_LINGER_MS` changes how long the server stays; both are for tests.
+`WILMA_MCP_APP_DIR` moves the data folder, `LOCAL_LINGER_MS` changes how long the server stays, and `LOCAL_ANSWER_MS` how long the command waits for its answer (10 seconds); all are for tests.
 
 `e2e/parity.e2e.ts` runs the built command and the Worker's bundle side by side, each with its own fake Wilma. It compares the instructions, every tool's definition, the answers to calls of every tool (also wrong ones) and the requests that reached Wilma. It doesn't compare a network failure, whose error text comes from Node.js or from Cloudflare.
 

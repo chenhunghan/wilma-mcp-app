@@ -11,14 +11,15 @@ import { PassThrough, type Readable } from "node:stream";
 import { StdioServerTransport, serveStdio } from "@modelcontextprotocol/server/stdio";
 import { app, type Running } from "./app.js";
 import { Objects } from "./objects.js";
-import { InUseError, Store } from "./storage.js";
+import { isBroken, lock, Store } from "./storage.js";
 import { serve } from "./web.js";
 
 const CHECK_MS = 30_000;
 /** The answer to a command that can go on with this server; one byte, so it never comes in parts */
-const STAY = "y";
+export const STAY = "y";
 
 const databaseFile = (dir: string) => join(dir, "data.sqlite");
+const lockFile = (dir: string) => join(dir, "lock");
 
 /** Relative, since a socket's path can have only about 100 characters: enterFolder() comes first. */
 export function socketPath(dir: string): string {
@@ -28,6 +29,7 @@ export function socketPath(dir: string): string {
 
 /** The data folder, for this user only. */
 export function enterFolder(dir: string): void {
+  process.umask(0o077);
   mkdirSync(dir, { recursive: true });
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   process.chdir(dir);
@@ -39,14 +41,9 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   for (const method of ["debug", "info", "log", "warn", "error"] as const) console[method] = () => undefined;
   // As on Cloudflare: one that nobody waits for doesn't end the server for everyone
   process.on("unhandledRejection", () => undefined);
-  process.umask(0o077);
-  let store: Store;
-  try {
-    store = new Store(databaseFile(dir));
-  } catch (err) {
-    if (err instanceof InUseError) return false;
-    throw err;
-  }
+  const held = lock(lockFile(dir));
+  if (!held) return false;
+  const store = new Store(databaseFile(dir));
 
   const objects = new Objects<Running["env"]>(store, app.classes);
   const env = app.env((name) => objects.namespace(name), store.get("local", "pin") as string | undefined);
@@ -72,7 +69,7 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   const users = new Set<Socket>();
   let ending = false;
   const path = socketPath(dir);
-  // Only the holder of the database gets here, so a socket file is left from a crash
+  // Only the holder of the lock gets here, so a socket file is left from a crash
   if (process.platform !== "win32") rmSync(path, { force: true });
   const door = createServer((socket) => {
     socket.on("error", () => socket.destroy());
@@ -115,6 +112,8 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
     // Before the lock goes: the next server makes its own
     if (process.platform !== "win32") rmSync(path, { force: true });
     store.close();
+    // Also what keeps it until now: an object that nothing refers to is collected, which releases it
+    held!.release();
     if (last) last.end(answer, () => process.exit(0));
     else process.exit(0);
   }
@@ -126,16 +125,23 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
 
 /** Forgets what a server that ended left, also after a crash; false when one is running after all. */
 export function clearData(dir: string): boolean {
+  const held = lock(lockFile(dir));
+  if (!held) return false;
   const file = databaseFile(dir);
-  if (!existsSync(file)) return true;
   try {
+    if (!existsSync(file)) return true;
     const store = new Store(file);
-    store.clear();
-    store.close();
+    try {
+      store.clear();
+    } finally {
+      store.close();
+    }
   } catch (err) {
-    if (err instanceof InUseError) return false;
-    // Not a database any more: nothing to open, only to remove
+    // After any other error the data is still good
+    if (!isBroken(err)) throw err;
     for (const suffix of ["", "-journal"]) rmSync(file + suffix, { force: true });
+  } finally {
+    held.release();
   }
   return true;
 }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Objects } from "../../src/local/objects.js";
-import { InUseError, Store } from "../../src/local/storage.js";
+import { lock, Store } from "../../src/local/storage.js";
 
 let dir: string;
 let store: Store;
@@ -37,10 +37,11 @@ describe("what the local server keeps", () => {
     expect([...store.list("o", "a%").keys()]).toEqual(["a%1"]);
   });
 
-  it("belongs to one process: another gets InUseError, until this one closes it", () => {
-    expect(() => new Store(join(dir, "data.sqlite"))).toThrow(InUseError);
-    store.close();
-    store = new Store(join(dir, "data.sqlite"));
+  it("belongs to the one process that has the lock, until it gives it back", () => {
+    const held = lock(join(dir, "lock"))!;
+    expect(lock(join(dir, "lock"))).toBeNull();
+    held.release();
+    lock(join(dir, "lock"))!.release();
   });
 
   it("leaves nothing of a deleted or replaced value in the files", () => {
