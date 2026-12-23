@@ -48,7 +48,7 @@ Cloudflare's copy of wilma-mcp-app leaves out the update job. Add it once:
 
 Until you do, your assistant reminds you once with a short link on your own server that opens the same GitHub page.
 
-From then on your copy checks for a new release every day, and Cloudflare redeploys your server. Your PIN, your saved Wilma login and your connected assistants stay as they are. To update right away: GitHub → your copy → *Actions* → **Update wilma-mcp-app** → *Run workflow*.
+From then on your copy checks for a new release every day, and Cloudflare redeploys your server. (Turned on in version 0.4.0 or earlier? Then it checks on Mondays; [SECURITY.md](SECURITY.md) says how to change that.) Your PIN, your saved Wilma login and your connected assistants stay as they are. To update right away: GitHub → your copy → *Actions* → **Update wilma-mcp-app** → *Run workflow*.
 
 ## Settings
 
