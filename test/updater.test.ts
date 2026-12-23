@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error plain .mjs script, no types
 import { mergeWrangler, parse } from "../scripts/merge-wrangler.mjs";
@@ -10,6 +10,9 @@ import { mergeWrangler, parse } from "../scripts/merge-wrangler.mjs";
 // Runs the update workflow's own shell steps (from the template that copies
 // bootstrap from) against a fake copy and fake releases served by a stand-in
 // curl, the way a copy made by the Deploy to Cloudflare button updates.
+
+// They start many programs, which takes long on a busy computer
+vi.setConfig({ testTimeout: 30_000 });
 
 const template = readFileSync("docs/update-wilma-mcp-app.yml", "utf8");
 const released = readFileSync("wrangler.jsonc", "utf8");

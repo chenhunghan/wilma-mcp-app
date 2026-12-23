@@ -7,7 +7,7 @@ The [README](../README.md) is for parents who deploy with the button or run the 
 ## How it works
 
 - **MCP over Streamable HTTP** at `https://<your-worker>/mcp`, behind OAuth 2.1 (dynamic client registration, client metadata documents, PKCE) from `@cloudflare/workers-oauth-provider`. Each assistant connects with its own grant.
-- **Sign-in on the Worker's own page:** this server's PIN (`OWNER_PIN`), then your school's Wilma, username and password. If the account uses two-step verification, the page asks for a code, and offers to save the authenticator setup key so it never has to ask again. Assistants never see the password or codes.
+- **Sign-in on the Worker's own page:** this server's PIN (`OWNER_PIN`), then your school's Wilma, username and password. One question per page. If the account uses two-step verification, it asks for a code, or for the authenticator setup key so it never has to ask again. Assistants never see the password or codes.
 - **The same tools and JSON as `wilma mcp`:** WilmAI's tool layer is copied into `src/vendor/wilmai` with five changed import lines and two widened types (see its README), running on `@wilm-ai/wilma-client/core`. Tools: summary, schedule, homework, exams, grades, gradebook, lesson notes and their summary, contacts, messages, news and attachments, printouts, plus this server's `wilma_calendar` (Wilma's own dates: exams, days without lessons or off their usual hours, invitation times and sign-up deadlines, modelled on WilmAI Home's family calendar; it opens only invitations already read, at most three per child, so nothing is marked read), `wilma_account`, `wilma_find_school`, `wilma_login` (a one-time sign-in link), `wilma_logout` and the write tools below.
 - **One Wilma session for every assistant.** Wilma allows one session per account. The session (cookies) is kept sealed in a Durable Object, and every request continues it; Wilma's own redirect to its login page triggers one new login.
 
@@ -75,7 +75,7 @@ npx playwright install chromium   # once
 npm run test:e2e                  # browser tests of the sign-in pages (below)
 ```
 
-`npm run test:e2e` runs the Worker as it deploys (wrangler's bundle in Miniflare, in memory) with a fake Wilma behind its outbound fetch and a fake chat app, and drives Chromium through the sign-in pages: connecting an app (with and without two-step verification, and already logged in), a one-time sign-in link, and the sign-in cookie. It also runs the local command through its own sign-in, and compares it with the Worker (above). Every page must load without a CSP violation or console error. Where Playwright's Chromium can't be installed, `E2E_CHROMIUM_PATH` points it at another Chromium build.
+`npm run test:e2e` runs the Worker as it deploys (wrangler's bundle in Miniflare, in memory) with a fake Wilma behind its outbound fetch and a fake chat app, and drives Chromium through the sign-in pages: connecting an app (with and without two-step verification, and already logged in), a one-time sign-in link, the sign-in cookie, the start page and Settings. It also runs the local command through its own sign-in, and compares it with the Worker (above). Every page must load without a CSP violation or console error, and pass axe-core's WCAG 2.2 AA rules. Where Playwright's Chromium can't be installed, `E2E_CHROMIUM_PATH` points it at another Chromium build.
 
 To try the local command by hand, build it and give it a folder of its own: `npm run build:local && WILMA_MCP_APP_DIR=/tmp/wilma node dist/local/index.js setup`. It then talks to the real Wilma you pick. The tests never do: `test/support/no-internet.mjs` is loaded into the command and sends every request to a fake one, or refuses it.
 
@@ -102,6 +102,16 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 ### Output size
 
 Every conversation with this server starts with about **7,700 tokens** of fixed context: the server instructions (2,021 characters; about 176 more, one line, while a copy's automatic updates are off) and the 30 tool definitions (24,973 characters; the largest are `wilma_send_message`, `wilma_answer_invitation` and `wilma_report_absence`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+
+## Pages
+
+The pages are for parents who don't know what a server is. `src/html.ts` has the design and the helpers, and `test/pages.test.ts` walks every page and checks each one (`test/pages.ts`):
+
+- One question per page, few words, one main button, no technical words.
+- Usable with a screen reader, a keyboard, large text and dark mode (WCAG 2.2 AA).
+- Password managers can fill in and save the PIN and the Wilma login. All Workers of one Cloudflare account are one site to them, so a hidden user name says "PIN for Wilma". A form with a password has one button, because some managers press it by themselves.
+
+`PAGES_OUT=pages.jsonl npx vitest run test/pages.test.ts` saves every page, to look at them together.
 
 ## Verification
 

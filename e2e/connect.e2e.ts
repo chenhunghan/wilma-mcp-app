@@ -6,7 +6,7 @@
 import { PARENT, TWO_STEP_PARENT, expect, test } from "./support/fixtures.js";
 import { enterCode, enterPin, expectBackInChatApp, logInToWilma, startConnect } from "./support/flows.js";
 
-test("a chat app connects: wrong PIN, PIN, Wilma login, Connected, back through the app's redirect, code for a token", async ({
+test("a chat app connects: wrong PIN, PIN, school, Wilma login, Done, back through the app's redirect, code for a token", async ({
   page,
   worker,
   wilma,
@@ -14,7 +14,7 @@ test("a chat app connects: wrong PIN, PIN, Wilma login, Connected, back through 
   browserReports,
 }) => {
   const connection = await startConnect(page, worker, chatApp);
-  await expect(page.getByText("An app calling itself E2E chat app")).toBeVisible();
+  await expect(page.getByText("It calls itself “E2E chat app”.")).toBeVisible();
 
   browserReports.expectStatus(400);
   await enterPin(page, "0000");
@@ -44,14 +44,14 @@ test("a chat app connects to a Wilma account with two-step verification: wrong c
 
   browserReports.expectStatus(400);
   await enterCode(page, "000000");
-  await expect(page.getByRole("alert").filter({ hasText: "Wilma didn't accept that code." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "That code didn't work." })).toBeVisible();
   await expectBackInChatApp(page, worker, chatApp, connection, browserReports.documents, () => enterCode(page, TWO_STEP_PARENT.otp!));
   expect(wilma.accepted).toEqual([
     { username: TWO_STEP_PARENT.username, password: TWO_STEP_PARENT.password, otp: TWO_STEP_PARENT.otp },
   ]);
 });
 
-test("a second chat app connects while Wilma is logged in: the PIN goes straight to Connected", async ({
+test("a second chat app connects while Wilma is logged in: the PIN goes straight to Done", async ({
   page,
   worker,
   wilma,

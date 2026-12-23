@@ -125,19 +125,21 @@ describe("Vault", () => {
     expect(await vault.peekLinkNonce(nonce)).toBe(false);
   });
 
-  it("saves a step only from the stage it was loaded at, and renews the sign-in each time", async () => {
+  it("saves a step only from the stage and school it was loaded at, and renews the sign-in each time", async () => {
     let now = 1_000_000;
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
-    const tx = { kind: "authorize", browser: "b", stage: "wilma" } as const;
+    const school = (name: string) => ({ url: `https://${name}.inschool.fi`, name });
+    const tx = { kind: "authorize", browser: "b", stage: "wilma", school: school("espoo") } as const;
     await vault.putSignIn("t", tx);
     now += LIMITS.signInMs - 1;
-    const steps = ["first", "second"].map((password) => vault.updateSignIn("t", { ...tx, stage: "mfa", password }, "wilma"));
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa", password: "other" }, { ...tx, school: school("helsinki") })).toBe(false);
+    const steps = ["first", "second"].map((password) => vault.updateSignIn("t", { ...tx, stage: "mfa", password }, tx));
     expect(await Promise.all(steps)).toEqual([true, false]);
     now += LIMITS.signInMs - 1;
     expect(await vault.getSignIn("t")).toMatchObject({ stage: "mfa", password: "first" });
     // Accepted (spec/README.md): a step that took past the end still renews it
     now += 2;
-    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "mfa")).toBe(true);
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, { ...tx, stage: "mfa" })).toBe(true);
     expect(await vault.getSignIn("t")).toMatchObject({ stage: "mfa" });
   });
 

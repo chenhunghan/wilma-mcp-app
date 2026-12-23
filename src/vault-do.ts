@@ -7,7 +7,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { randomKeyHex } from "./crypto.js";
 import { encryptionKey, ownerPin, type Env } from "./env.js";
-import { Vault, type SignInTransaction, type WilmaLogin } from "./vault.js";
+import { Vault, type SignInStep, type SignInTransaction, type WilmaLogin } from "./vault.js";
 
 export class WilmaVault extends DurableObject<Env> {
   private vault: Vault;
@@ -100,7 +100,7 @@ export class WilmaVault extends DurableObject<Env> {
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
   }
-  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInTransaction["stage"]) {
+  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInStep) {
     return this.vault.updateSignIn(id, tx, loaded);
   }
   getSignIn(id: string) {

@@ -18,13 +18,13 @@ Ask your AI assistant about school. wilma-mcp-app connects **Muse, ChatGPT and C
 2. Connect GitHub when Cloudflare asks. Tick **Create private Git repository**.
 3. Leave the project name, the KV namespace, **WILMA_ALLOWED_COLOS** (`HEL`, the Helsinki check) and the build and deploy commands as they are.
 4. Enter **OWNER_PIN**: a PIN only you know, at least 4 characters. This is the only field you fill in. You enter the PIN each time you connect an assistant.
-5. Click **Deploy**. When it finishes, open your server's address, `https://wilma-mcp-app.<you>.workers.dev`. The page shows the next steps and the address to copy.
+5. Click **Deploy**. When it finishes, open your server's address, `https://wilma-mcp-app.<you>.workers.dev`. It asks which assistant you use and takes you through the rest, one step at a time.
 
 Never type your PIN or your Wilma password into a chat. They go only on your server's own pages.
 
 ## Connect your assistant
 
-Your server's page shows each step with a **Copy** button. You can connect as many assistants as you like. They share one Wilma login and one Wilma session.
+Your server's page shows you the steps for your assistant, one at a time. You can connect as many assistants as you like. They share one Wilma login and one Wilma session.
 
 - **Muse:** copy the Muse prompt from your server's page and paste it into Muse. It looks like this:
 
@@ -33,10 +33,12 @@ Your server's page shows each step with a **Copy** button. You can connect as ma
   ```
 
   Your server serves the setup guide at `/muse.md`. Muse reads it and connects.
-- **ChatGPT:** turn on developer mode in Settings. Then add an app with your address, `https://wilma-mcp-app.<you>.workers.dev/mcp`, and OAuth sign-in.
-- **Claude:** go to *Customize → Connectors → Add custom connector* and paste the same address.
+- **ChatGPT:** open [chatgpt.com/plugins](https://chatgpt.com/plugins), press **+** and **Add custom MCP server**, and paste your address, `https://wilma-mcp-app.<you>.workers.dev/mcp`. Whether your plan allows it is up to OpenAI.
+- **Claude:** open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), press **+ Add** and **Add custom connector**, and paste the same address.
 
-A sign-in page then opens on your server. Enter your PIN, pick your school's Wilma, and log in. If your Wilma account uses two-step verification, the page asks for a code. It also offers to save the authenticator setup key, so it never asks again. The next assistant you connect needs only the PIN.
+A page then opens on your server. It asks for your PIN, your city or school, and your Wilma username and password, one at a time. If your Wilma account uses two-step verification, it asks for a code too, or for the authenticator setup key, so it never asks again. The next assistant you connect needs only the PIN.
+
+Your password manager can fill in and remember all of these (iPhone, Android, 1Password and others). It keeps the PIN under the name "PIN for Wilma".
 
 ## Turn on automatic updates (one time)
 
@@ -83,13 +85,15 @@ Every change is tested on Linux, and it has been tried on macOS. It should work 
 
 ## Settings
 
-Your server has a Settings page at `/settings`, behind your PIN. There you can see and disconnect connected assistants, log out of Wilma, and forget the saved Wilma login. Your assistant can give you its address.
+Your server has a Settings page at `/settings`, behind your PIN. There you can see and disconnect your assistants, log in to another Wilma account, log out of Wilma, and delete the saved Wilma login. Your assistant can give you its address.
 
 ## FAQ
 
 **I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages. On your own computer, run `npx wilma-mcp-app reset` instead, and log in to Wilma again.
 
 **My Wilma password changed, or Wilma asks for a two-step code.** Your assistant gives you a one-time sign-in link. Open it and log in on your server's page. The link works for 15 minutes. You never need to reconnect the assistant.
+
+**I want to use another Wilma account.** Open `/settings`, then *Wilma login → Log in again*.
 
 **Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser.
 

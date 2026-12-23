@@ -1,57 +1,108 @@
 /**
- * `/`: the setup page. How to add this wilma-mcp-app to ChatGPT, Muse or
- * Claude, with the address to copy. Public: it shows nothing about the login.
+ * `/`: how to add this server to an assistant, one step at a time. Public: it
+ * shows nothing about the login. Each step is its own address, so the back
+ * button works.
  */
 import { keyBytes } from "./crypto.js";
 import { ownerPin, type Env } from "./env.js";
 import { LIMITS } from "./vault.js";
-import { copyScript, escapeHtml, page } from "./html.js";
+import { ask, copyScript, escapeHtml, page, pick } from "./html.js";
 
 export const DISCLAIMER =
-  "Independent open-source project, not affiliated with Visma or the official Wilma service. Built on WilmAI (wilm.ai).";
+  "An independent open-source project, not affiliated with Visma or the official Wilma service. Built on WilmAI (wilm.ai).";
+
+interface Assistant {
+  name: string;
+  /** What to copy: the server's address, or a prompt with it */
+  copies: "address" | "prompt";
+  /** Trusted HTML: the names of the assistant's own buttons, as its help pages give them (December 2026) */
+  steps?: string[];
+  open?: string;
+}
+
+const ASSISTANTS: Record<string, Assistant> = {
+  chatgpt: {
+    name: "ChatGPT",
+    copies: "address",
+    steps: [
+      "Press <b>+</b>, then <b>Add custom MCP server</b>.",
+      "Name it Wilma and paste the address.",
+      "Press <b>I understand and want to continue</b>, then <b>Create as a plugin</b>.",
+    ],
+    open: "https://chatgpt.com/plugins",
+  },
+  claude: {
+    name: "Claude",
+    copies: "address",
+    steps: [
+      "Press <b>+ Add</b>, then <b>Add custom connector</b>.",
+      "Paste the address and press <b>Continue</b>.",
+      "Press <b>Add</b>, then <b>Connect</b>.",
+    ],
+    open: "https://claude.ai/customize/connectors",
+  },
+  muse: { name: "Muse", copies: "prompt" },
+  other: { name: "your assistant", copies: "address" },
+};
 
 export async function landing(request: Request, env: Env, version: string): Promise<Response> {
-  const origin = new URL(request.url).origin;
-  const url = `${origin}/mcp`;
+  const notReady = await missing(env);
+  if (notReady) return notReady;
+  const { origin, searchParams } = new URL(request.url);
+  const key = searchParams.get("for") ?? "";
+  const assistant = Object.hasOwn(ASSISTANTS, key) ? ASSISTANTS[key] : undefined;
+  if (!assistant) {
+    return page({
+      title: "Which assistant do you use?",
+      body: `<div class="fields">${Object.entries(ASSISTANTS)
+        .map(([id, a]) => pick(id === "other" ? "Another one" : a.name, undefined, { href: `/?for=${id}` }))
+        .join("")}</div>
+<div class="end"><a class="quiet" href="/settings">Settings</a>${ask("Who made this?", `${DISCLAIMER} Version ${escapeHtml(version)}.`)}</div>`,
+    });
+  }
+  const prompt = `Install wilma-mcp-app. My Worker is ${origin}. Follow ${origin}/muse.md for the setup.`;
+  const copied = escapeHtml(assistant.copies === "prompt" ? prompt : `${origin}/mcp`);
+  if (searchParams.get("then") !== "add") {
+    return page({
+      title: assistant.copies === "prompt" ? "Copy this message" : "Copy your address",
+      body: `<p>${escapeHtml(assistant.name)} needs it next.</p><p class="say">${copied}</p>
+<div class="end"><a class="go" href="/?for=${key}&amp;then=add" data-copy="${copied}">Copy</a></div>`,
+      script: await copyScript(),
+    });
+  }
+  const again = `<a class="quiet" href="/?for=${key}">Copy it again</a>`;
+  return page({
+    title: assistant.steps ? `Add it in ${assistant.name}` : `Paste it in ${assistant.name}`,
+    body: assistant.steps
+      ? `<ol>${assistant.steps.map((s) => `<li>${s}</li>`).join("")}</ol>
+<div class="end"><a class="go" href="${assistant.open}" target="_blank" rel="noopener">Open ${assistant.name}</a>${again}</div>`
+      : `<p>${assistant.copies === "prompt" ? "Send it as a message. Muse does the rest." : "Look for “Add a connector” in its settings."}</p><div class="end">${again}</div>`,
+  });
+}
+
+/** What the person who deployed this still has to do before anyone can connect. */
+async function missing(env: Env): Promise<Response | null> {
+  const secrets = `In <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">Cloudflare</a>, open this Worker.</li><li>Go to <b>Settings</b>, then <b>Variables and Secrets</b>.`;
+  const pin = ownerPin(env);
+  if (!pin || pin.length < LIMITS.minPinLength) {
+    return page({
+      title: pin ? "Your PIN is too short" : "Choose a PIN first",
+      body: `<ol><li>${secrets}</li><li>${pin ? "Change" : "Add"} the secret <b>OWNER_PIN</b>: a PIN only you know, at least ${LIMITS.minPinLength} characters.</li></ol>
+<div class="end"><a class="go" href="/">I've done it</a></div>`,
+    });
+  }
+  const key = env.TOKEN_ENCRYPTION_KEY?.trim();
   const badKey =
-    !!env.TOKEN_ENCRYPTION_KEY?.trim() &&
-    (await keyBytes(env.TOKEN_ENCRYPTION_KEY).then(
+    !!key &&
+    (await keyBytes(key).then(
       () => false,
       () => true,
     ));
-  const pin = ownerPin(env);
-  const warning = !pin
-    ? `<p class="error" role="alert">Almost ready: this wilma-mcp-app has no PIN yet. In the Cloudflare dashboard, open this Worker → Settings → Variables and Secrets, and add a secret named <code>OWNER_PIN</code> with a PIN only you know, at least ${LIMITS.minPinLength} characters long.</p>`
-    : pin.length < LIMITS.minPinLength
-      ? `<p class="error" role="alert">Not ready: the <code>OWNER_PIN</code> secret is shorter than ${LIMITS.minPinLength} characters, so sign-ins refuse it. Set a longer one in the Cloudflare dashboard.</p>`
-      : badKey
-        ? `<p class="error" role="alert">Not ready: the optional <code>TOKEN_ENCRYPTION_KEY</code> secret is too short. Use 64 hex characters (<code>openssl rand -hex 32</code>), or delete it to let wilma-mcp-app make its own key.</p>`
-        : !env.OWNER_PIN
-          ? `<p class="muted">The PIN is set under its old name, <code>OWNER_PASSPHRASE</code>. It works; to tidy up, add the same value as <code>OWNER_PIN</code> and delete <code>OWNER_PASSPHRASE</code>.</p>`
-          : "";
-  return page({
-    title: "Set up wilma-mcp-app",
-    body: `<h1>Your wilma-mcp-app is ready</h1>${warning}
-<p>Ask your AI assistant about school: lessons, homework, exams, messages and bulletins from Wilma, for every child.</p>
-<ol class="steps">
-<li><strong>Copy your wilma-mcp-app address</strong>
-<code class="url">${escapeHtml(url)}</code>
-<button type="button" data-copy="${escapeHtml(url)}">Copy address</button></li>
-<li><strong>Add it to your assistant</strong>
-<p><em>ChatGPT:</em> turn on developer mode in Settings, then add an app with this address and OAuth sign-in.</p>
-<p><em>Muse:</em> paste this into Muse:</p>
-<code class="url">Install wilma-mcp-app. My Worker is ${escapeHtml(origin)}. Follow ${escapeHtml(origin)}/muse.md for the setup.</code>
-<button type="button" class="secondary" data-copy="Install wilma-mcp-app. My Worker is ${escapeHtml(origin)}. Follow ${escapeHtml(origin)}/muse.md for the setup.">Copy Muse prompt</button>
-<p><em>Claude:</em> <em>Customize → Connectors → Add custom connector</em>, paste the address.</p>
-<p class="muted">Add it to as many assistants as you like: they share one Wilma login and one Wilma session.</p></li>
-<li><strong>Connect</strong>
-<p>A sign-in page opens: enter this wilma-mcp-app's PIN, then log in to your school's Wilma. If your account uses two-step verification, it asks for a code.</p></li>
-<li><strong>Try it</strong>
-<p>Ask: <em>"What do the kids have at school tomorrow?"</em></p></li>
-</ol>
-<p><a href="/settings">Settings</a> <span class="muted">· connected apps, log out of Wilma, forget the login (asks for your PIN)</span></p>
-<p class="muted">Wilma allows one session per account: when this server logs in, Wilma logs you out in your browser. Ask your assistant to log out of Wilma to use it in the browser.</p>
-<p class="muted">${DISCLAIMER} · wilma-mcp-app ${escapeHtml(version)}</p>`,
-    script: await copyScript(),
-  });
+  return badKey
+    ? page({
+        title: "The encryption key is too short",
+        body: `<ol><li>${secrets}</li><li>Delete <b>TOKEN_ENCRYPTION_KEY</b>, and this server makes its own key. Or set 64 hex characters.</li></ol>
+<div class="end"><a class="go" href="/">I've done it</a></div>`,
+      })
+    : null;
 }

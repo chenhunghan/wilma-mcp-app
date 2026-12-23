@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trustedRedirect } from "../src/authorize.js";
+import { trustedRedirect } from "../src/assistants.js";
 import { Sealer } from "../src/crypto.js";
 import { grantOf, refreshTokenOf } from "../src/grants.js";
 import { checkSignInLink, createSignInLink } from "../src/signin-link.js";

@@ -8,7 +8,7 @@ data, so security reports are welcome and handled first.
 Use **Report a vulnerability** on this repository's *Security* tab (GitHub's
 private vulnerability reporting). Please don't open a public issue for it.
 Include what you found, the steps to reproduce it, and the version
-(`wilma-mcp-app <version>` at the bottom of `/settings`). Never include a real
+(in `/settings`, under *Who made this?*). Never include a real
 Wilma password, PIN, verification code or anyone's school data.
 
 You get an answer within a week. Fixes ship as a release; servers with

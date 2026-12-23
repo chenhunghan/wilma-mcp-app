@@ -50,24 +50,32 @@ export interface SignInTransaction {
   kind: "authorize" | "signin";
   authRequest?: AuthRequest;
   /**
-   * authorize: who's asking, shown on every step. `verified`: the name is a
-   * CIMD domain; `known`: the redirect goes to a chat app we know.
+   * authorize: who's asking. `assistant`: the one that people go back to, when
+   * we know the address; `name`: what the app calls itself, or its verified domain.
    */
-  client?: { name: string; verified: boolean; host: string; known: boolean };
+  client?: { name: string; host: string; assistant?: string; ownComputer: boolean };
   /** stage "pin": the PIN is digits only, so phones show a number pad */
   pinDigits?: boolean;
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
-  stage: "pin" | "wilma" | "school" | "mfa";
+  /** The PIN, which school, its Wilma's username and password, the two-step code */
+  stage: "pin" | "school" | "wilma" | "mfa";
+  /** From stage "wilma" on */
   school?: { url: string; name: string };
-  /** stage "school": the Wilmas the search matched */
+  /** stage "school": the Wilmas the search matched, to pick from */
   choices?: { url: string; name: string }[];
   username?: string;
   /** stage "mfa": the password Wilma accepted, until the code is checked */
   password?: string;
-  /** signin: the one-time link's nonce, used up when the sign-in succeeds */
+  /** signin: the one-time link's nonce, used up when the sign-in succeeds. Without one, it was started in Settings. */
   linkNonce?: string;
+  /** signin: logs in again to the saved account, so only the password is asked */
+  renews?: boolean;
 }
+
+/** Where a sign-in is: a request may take long, and another one may move it on meanwhile. */
+export type SignInStep = Pick<SignInTransaction, "stage" | "school">;
+export const sameStep = (a: SignInStep, b: SignInStep): boolean => a.stage === b.stage && a.school?.url === b.school?.url;
 
 export const LIMITS = {
   /** Wrong PINs from one client (IP) before it's locked out */
@@ -471,15 +479,15 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it's still at the stage the
-   * request loaded: a slow request must not bring a finished sign-in back, nor
-   * undo a step made meanwhile. Each step renews the sign-in's 15 minutes,
+   * A later step of a sign-in, saved only while it's still at the stage and
+   * school the request loaded: a slow request must not bring a finished sign-in
+   * back, nor undo a step made meanwhile, such as picking another school. Each step renews the sign-in's 15 minutes,
    * also when they ran out while the request was under way.
    */
-  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInTransaction["stage"]): Promise<boolean> {
+  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInStep): Promise<boolean> {
     return this.serial(async () => {
       const saved = await this.getExpiring<SignInTransaction>(`tx:${id}`, true);
-      if (saved?.stage !== loaded) return false;
+      if (!saved || !sameStep(saved, loaded)) return false;
       await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
       return true;
     });
