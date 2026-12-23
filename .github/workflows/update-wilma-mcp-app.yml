@@ -1,9 +1,10 @@
 name: Update wilma-mcp-app
 
 # Keeps your own copy of wilma-mcp-app (made by the Deploy to Cloudflare button)
-# up to date: every Monday it copies the latest release into your repository
-# and pushes it, and Cloudflare redeploys your Worker. Your PIN, saved Wilma
-# login and connected apps stay as they are.
+# up to date: once a day it checks for a new release, copies it into your
+# repository and pushes it, and Cloudflare redeploys your Worker. A day with
+# no new release changes nothing. Your PIN, saved Wilma login and connected
+# apps stay as they are.
 #
 # - wrangler.jsonc (where Cloudflare wrote your resource IDs) is merged, not
 #   replaced: your Worker name and resource IDs stay, and the release's
@@ -14,7 +15,7 @@ name: Update wilma-mcp-app
 # - To update right away: Actions → Update wilma-mcp-app → Run workflow.
 on:
   schedule:
-    - cron: "23 5 * * 1"
+    - cron: "23 5 * * *"
   workflow_dispatch:
 
 permissions:

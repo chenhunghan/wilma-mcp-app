@@ -35,6 +35,9 @@ const REGISTRATIONS = {
   all: { limit: 10, windowMs: 3_600_000 },
 };
 
+/** The SDK's default logger writes warnings about requests to the console */
+const QUIET = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
   const vault = vaultOf(env);
   const key = await clientKey(request);
@@ -80,7 +83,7 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
     if (await revokedGrant(env, grantOf(token), ctx)) return refused();
     const origin = new URL(request.url).origin;
     const link = await updatesLink(env, origin);
-    return createMcpHandler(() => createServer(pkg.version, env, origin, link)).fetch(request);
+    return createMcpHandler(() => createServer(pkg.version, env, origin, link), { logger: QUIET }).fetch(request);
   },
 };
 
@@ -101,6 +104,9 @@ const site: ExportedHandler<Env> = {
     return new Response("Not found", { status: 404 });
   },
 };
+
+/** `npm run dev`: the only place without HTTPS */
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * Tokens are bound to the URL clients connect to, which is the deployer's
@@ -134,6 +140,11 @@ function providerFor(origin: string): OAuthProvider<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // workers.dev answers plain HTTP too, which would carry the PIN and the Wilma password readable
+    if (url.protocol === "http:" && !LOCAL.has(url.hostname)) {
+      url.protocol = "https:";
+      return Response.redirect(url.href, 308);
+    }
     if (url.pathname === "/register" && request.method === "POST") {
       const limited = await limitRegistration(request, env);
       if (limited) return limited;

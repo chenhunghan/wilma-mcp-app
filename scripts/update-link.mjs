@@ -18,21 +18,23 @@ export function compactWorkflow(template) {
     .split("\n")
     .filter((line) => line.trim() && !line.trimStart().startsWith("#"));
   return [
-    "# Weekly auto-update for your wilma-mcp-app copy.",
+    "# Daily auto-update for your wilma-mcp-app copy.",
     `# Commented original: ${TEMPLATE_PATH} in this repository.`,
     ...lines,
     "",
   ].join("\n");
 }
 
-/** Prefilled GitHub new-file URL, or null if it would be too long. */
 /** A name `git check-ref-format --branch` accepts. */
 export function isBranchName(name) {
   if (typeof name !== "string" || !name || name === "@" || name.startsWith("-")) return false;
+  // Control characters and spaces are what Git refuses, so the regex names them
+  // oxlint-disable-next-line no-control-regex
   if (/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|\.$|^\/|\/$/.test(name)) return false;
   return name.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
 }
 
+/** Prefilled GitHub new-file URL, or null if it would be too long. */
 export function prefilledUrl(repo, branch, template) {
   if (!OWNER_REPO.test(repo ?? "")) return null;
   const path = isBranchName(branch) ? branch.split("/").map(encodeURIComponent).join("/") : "main";

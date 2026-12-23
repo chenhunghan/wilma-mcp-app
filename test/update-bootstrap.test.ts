@@ -81,7 +81,7 @@ describe("prefilledUrl", () => {
     const value = parsed.searchParams.get("value") ?? "";
     expect(value).toContain("name: Update wilma-mcp-app");
     expect(value).toContain("scripts/merge-wrangler.mjs");
-    expect(value).toContain('cron: "23 5 * * 1"');
+    expect(value).toContain('cron: "23 5 * * *"');
   });
 
   it("rejects a bad repo and falls back to main for a bad branch", () => {
@@ -209,7 +209,7 @@ describe("the build step", () => {
     writeFileSync(join(root, "docs/update-wilma-mcp-app.yml"), template);
     const run = spawnSync(process.execPath, [script], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH } });
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain("One-time step to turn on weekly auto-updates");
+    expect(run.stdout).toContain("One-time step to turn on auto-updates");
   });
 
   it("still prints when started through a symlinked path", () => {
@@ -224,7 +224,7 @@ describe("the build step", () => {
       env: { PATH: process.env.PATH },
     });
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain("One-time step to turn on weekly auto-updates");
+    expect(run.stdout).toContain("One-time step to turn on auto-updates");
   });
 
   it("exits 0 and stays quiet when it can't read anything", () => {

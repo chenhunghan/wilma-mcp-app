@@ -12,8 +12,12 @@ Include what you found, the steps to reproduce it, and the version
 Wilma password, PIN, verification code or anyone's school data.
 
 You get an answer within a week. Fixes ship as a release; servers with
-automatic updates turned on pick it up on the next Monday, or at once from
-*Actions → Update wilma-mcp-app*.
+automatic updates turned on pick it up within a day, or at once from
+*Actions → Update wilma-mcp-app*. If you turned them on in version 0.4.0 or
+earlier, your copy checks only on Mondays, because it can't change its own
+workflow. For daily checks, replace its
+`.github/workflows/update-wilma-mcp-app.yml` with the newer
+`docs/update-wilma-mcp-app.yml`.
 
 ## In scope
 
