@@ -79,6 +79,8 @@ async function browse(handle: (r: Request, env: Env) => Promise<Response>, env: 
 }
 
 const connect = (env: Env) => browse(handleAuthorize, env, "/authorize?response_type=code");
+/** One input of a page */
+const field = (html: string, id: string) => new RegExp(`<input id="${id}"[^>]*>`).exec(html)![0];
 const wrongLogin = () => Promise.reject(new AuthenticationError("Invalid username or password"));
 const login = { at: HELSINKI, username: "anna.virtanen", password: "pw" };
 
@@ -122,11 +124,21 @@ describe("every page", () => {
     vi.mocked(tryLogin).mockResolvedValueOnce({ status: "code_needed" } as never);
     await see(send(login), "4 Code");
     vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
-    const field = (html: string, id: string) => new RegExp(`<input id="${id}"[^>]*>`).exec(html)![0];
     const wrongCode = await see(send({ code: "123456", setup_key: "" }), "4 Code, wrong");
     expect(field(wrongCode, "code")).toContain("aria-invalid=");
     expect(field(wrongCode, "setup_key")).not.toContain("aria-invalid=");
-    // Something wrong with the setup key: its question is open, and the code isn't blamed
+    expect(await see(send({ code: "123456", setup_key: "" }), "5 Done")).toContain("<h1>Done</h1>");
+    expect(await see(send({ code: "123456", setup_key: "" }), "Too late: old page")).toContain("<h1>This page is too old</h1>");
+  });
+
+  it("connect with the authenticator's setup key", async () => {
+    const { send } = await connect(setup().env);
+    const see = async (res: Response | Promise<Response>, step: string) => seePage(await res, "Connect", step);
+    await send({ pin: PIN });
+    await send({ school: "Helsingin kaupunki" });
+    vi.mocked(tryLogin).mockResolvedValueOnce({ status: "code_needed" } as never);
+    await send(login);
+    // Something wrong with the key: its question is open, and the code isn't blamed
     vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
     for (const [setup_key, step] of [["123", "4 Setup key, not one"], ["JBSWY3DPEHPK3PXP", "4 Setup key, refused"]] as const) {
       const wrongKey = await see(send({ code: "", setup_key }), step);
@@ -135,8 +147,7 @@ describe("every page", () => {
       expect(wrongKey).toContain('<details class="quiet" open>');
       expect(wrongKey).not.toContain(setup_key);
     }
-    await see(send({ code: "123456", setup_key: "" }), "5 Done");
-    await see(send({ code: "123456", setup_key: "" }), "Too late: old page");
+    expect(await (await send({ code: "", setup_key: "JBSWY3DPEHPK3PXP" })).text()).toContain("<h1>Done</h1>");
   });
 
   it("connect when something is unusual", async () => {
@@ -184,7 +195,7 @@ describe("every page", () => {
     const { first, send } = await browse(handleSignInLink, env, path(again));
     await see(first, "1 PIN");
     expect(await see(send({ pin: PIN }), "2 Password")).toContain("readonly");
-    await see(send(login), "3 Done");
+    expect(await see(send(login), "3 Done")).toContain("<h1>Done, you&#39;re logged in</h1>");
     await see(handleSignInLink(new Request(again), env), "Used link");
     // A login was saved after this link was opened: another account needs the PIN, in Settings
     await newcomer.send({ school: "Helsingin kaupunki" });
@@ -256,7 +267,7 @@ describe("every page", () => {
     await see(send({ school: "Espoon kaupunki" }), "3 Log in");
     const other = { at: "https://espoo.inschool.fi", username: "matti", password: "pw-2" };
     const [done, twice] = await Promise.all([send(other), send(other)]);
-    await see(done, "4 Done");
+    expect(await see(done, "4 Done")).toContain("<h1>Done, you&#39;re logged in</h1>");
     expect(await vault.loadLogin()).toMatchObject({ baseUrl: "https://espoo.inschool.fi", username: "matti" });
     // A link from the chat can't switch accounts: start again in Settings
     expect(await see(twice, "Clicked twice")).toContain('href="/settings?show=login"');
