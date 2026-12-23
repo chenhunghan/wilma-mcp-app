@@ -90,6 +90,54 @@ describe("Settings page", () => {
     expect(await list.text()).toContain("No assistant is connected");
   });
 
+  it("answers once the app is refused and revoked, and revokes again after the answer", async () => {
+    const { env, vault, revokeGrant } = setup();
+    const { cookie } = await openSettings(env);
+    let twoSecondsLater = () => {};
+    const wait = () => new Promise<void>((resolve) => (twoSecondsLater = resolve));
+    const work: Promise<unknown>[] = [];
+    const deps = { wait, after: (p: Promise<unknown>) => void work.push(p) };
+    const res = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", deps);
+    expect(await res.text()).toContain("Muse is disconnected");
+    expect(await vault.grantRevoked("g1")).toBe(true);
+    expect(revokeGrant).toHaveBeenCalledTimes(1);
+    twoSecondsLater();
+    await Promise.all(work);
+    expect(work).toHaveLength(1);
+    expect(revokeGrant.mock.calls).toEqual([["g1", "owner"], ["g1", "owner"]]);
+  });
+
+  it.each(["fails", "never runs"])("keeps a disconnected app refused and off the list when the second revoke %s", async (how) => {
+    const { env, vault, revokeGrant } = setup({ resurrect: true });
+    const { cookie } = await openSettings(env);
+    const work: Promise<unknown>[] = [];
+    const wait = async () => {
+      if (how === "never runs") return new Promise<void>(() => {});
+      revokeGrant.mockRejectedValueOnce(new Error("KV is down"));
+    };
+    const deps = { wait, after: (p: Promise<unknown>) => void work.push(p) };
+    const res = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", deps);
+    expect(await res.text()).toContain("Muse is disconnected");
+    if (how === "fails") await Promise.all(work); // and nothing is thrown after the answer
+    expect(revokeGrant).toHaveBeenCalledTimes(how === "fails" ? 2 : 1);
+    expect(await vault.grantRevoked("g1")).toBe(true);
+    const list = await handleSettings(new Request(`${ORIGIN}/settings?show=assistants`, { headers: { Cookie: cookie } }), env, "test");
+    expect(await list.text()).toContain("No assistant is connected");
+  });
+
+  it("never says an app is disconnected when it couldn't be refused or revoked", async () => {
+    const { env, vault, revokeGrant } = setup();
+    const { cookie } = await openSettings(env);
+    const after = vi.fn();
+    const disconnect = () => handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", { ...noWait, after });
+    vi.spyOn(vault, "markGrantRevoked").mockRejectedValueOnce(new Error("storage is down"));
+    await expect(disconnect()).rejects.toThrow("storage is down");
+    expect(revokeGrant).not.toHaveBeenCalled();
+    revokeGrant.mockRejectedValueOnce(new Error("KV is down"));
+    await expect(disconnect()).rejects.toThrow("KV is down");
+    expect(after).not.toHaveBeenCalled();
+  });
+
   it("closes Settings opened with the old PIN as soon as OWNER_PIN changes, before any PIN is entered", async () => {
     const { env, revokeGrant } = setup();
     const { cookie } = await openSettings(env);

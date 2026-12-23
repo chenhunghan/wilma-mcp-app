@@ -90,7 +90,7 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
 
 /** Connecting an app, the setup page and updates, then the owner's pages. */
 const pages: ExportedHandler<Env> = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/no" && request.method === "GET") return declined();
@@ -102,7 +102,7 @@ const pages: ExportedHandler<Env> = {
       });
     }
     if (pathname.startsWith("/updates/") && request.method === "GET") return handleUpdates(request, env, updateWorkflow);
-    return site(request, env);
+    return site(request, env, { after: (work) => ctx.waitUntil(work) });
   },
 };
 

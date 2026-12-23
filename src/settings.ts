@@ -19,6 +19,8 @@ const COOKIE = "wmsettings";
 const OPEN_MS = 15 * 60_000;
 
 export interface SettingsDeps {
+  /** Keeps the Worker running for this after its answer: ctx.waitUntil */
+  after?: (work: Promise<unknown>) => void;
   wait?: (ms: number) => Promise<void>;
 }
 
@@ -58,7 +60,7 @@ export async function handleSettings(request: Request, env: Env, version: string
     const grant = String(form.get("grant") ?? "");
     const app = /^[\w-]{1,128}$/.test(grant) ? (await connectedApps(env)).find((a) => a.grant === grant) : undefined;
     if (!app) return assistants(env);
-    await disconnect(env, grant, deps.wait);
+    await disconnect(env, grant, deps);
     return settingsPage({
       above: TICK,
       title: `${app.name} is disconnected`,
@@ -102,16 +104,18 @@ export const REVOKE_AGAIN_MS = 2_000;
  * Refused by /mcp and /token first, so it's disconnected from then on, then
  * revoked twice. A token refresh racing the revoke can still write the grant
  * back in the OAuth library; it stays refused, and the list leaves it out.
+ * So the second time only tidies up, and nobody waits for it: it comes after
+ * the answer, and nothing is lost when it fails or never runs.
  */
 export async function disconnect(
   env: Env,
   grant: string,
-  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  { after = () => {}, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }: SettingsDeps = {},
 ): Promise<void> {
+  const revoke = () => env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
   await vaultOf(env).markGrantRevoked(grant);
-  await env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
-  await wait(REVOKE_AGAIN_MS);
-  await env.OAUTH_PROVIDER.revokeGrant(grant, "owner");
+  await revoke();
+  after(wait(REVOKE_AGAIN_MS).then(revoke).catch(() => undefined));
 }
 
 async function isOpen(request: Request, env: Env, sealer: Sealer, epoch: number, pinMark: string): Promise<boolean> {
