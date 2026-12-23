@@ -1,4 +1,5 @@
 /** The steps a person takes on the sign-in pages, shared by the scenarios. */
+import type { Client } from "@modelcontextprotocol/client";
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import type { FakeClient } from "./fake-client.js";
@@ -35,6 +36,29 @@ export async function enterCode(page: Page, code: string): Promise<void> {
   await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible();
   await page.getByLabel("6-digit code").fill(code);
   await page.getByRole("button", { name: "Verify" }).click();
+}
+
+/** The page that the local command shows once, before anything else */
+export async function choosePin(page: Page, pin: string, again = pin): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Choose a PIN" })).toBeVisible();
+  await page.getByLabel("New PIN").fill(pin);
+  await page.getByLabel("The same PIN again").fill(again);
+  await page.getByRole("button", { name: "Save and continue" }).click();
+}
+
+/** A one-time sign-in link, as the assistant gets it to pass on */
+export async function signInLink(client: Client): Promise<string> {
+  const { content } = await client.callTool({ name: "wilma_login", arguments: {} });
+  const link = /^http:\/\/127\.0\.0\.1:\d+\/signin\?t=\S+$/m.exec((content as { text: string }[])[0].text)?.[0];
+  expect(link, "a sign-in link in wilma_login's answer").toBeDefined();
+  return link!;
+}
+
+export async function openSettings(page: Page, origin: string, pin: string): Promise<void> {
+  await page.goto(`${origin}/settings`);
+  await page.getByLabel("PIN").fill(pin);
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByRole("heading", { name: "Wilma login" })).toBeVisible();
 }
 
 export interface Connection {

@@ -55,14 +55,20 @@ export async function exchangeCode(
   return (await res.json()) as { access_token: string; token_type: string; refresh_token?: string };
 }
 
-/** One tool call over /mcp with the access token; the text of its answer */
-export async function callTool(worker: URL, accessToken: string, name: string): Promise<string> {
+/** An assistant connected over /mcp with the access token */
+export async function connectClient(worker: URL, accessToken: string): Promise<Client> {
   const client = new Client({ name: "e2e", version: "1" });
   await client.connect(
     new StreamableHTTPClientTransport(new URL("/mcp", worker), {
       requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
     }),
   );
+  return client;
+}
+
+/** One tool call; the text of its answer */
+export async function callTool(worker: URL, accessToken: string, name: string): Promise<string> {
+  const client = await connectClient(worker, accessToken);
   try {
     const result = await client.callTool({ name, arguments: {} });
     return (result.content as { type: string; text?: string }[]).map((c) => c.text ?? "").join("\n");
