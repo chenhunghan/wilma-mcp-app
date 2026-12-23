@@ -9,11 +9,12 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../package.json" with { type: "json" };
-import { clientKey, handleAuthorize, handleSignInLink } from "./authorize.js";
+import { handleAuthorize } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
 import { grantOf, refreshTokenOf } from "./grants.js";
 import { landing } from "./landing.js";
-import { handleSettings } from "./settings.js";
+import { clientKey } from "./signin.js";
+import { site } from "./site.js";
 import museGuide from "../docs/muse.md";
 import updateWorkflow from "../docs/update-wilma-mcp-app.yml";
 import { createServer } from "./server.js";
@@ -87,12 +88,11 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
   },
 };
 
-const site: ExportedHandler<Env> = {
+/** Connecting an app, the setup page and updates, then the owner's pages. */
+const pages: ExportedHandler<Env> = {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
-    if (pathname === "/signin") return handleSignInLink(request, env);
-    if (pathname === "/settings") return handleSettings(request, env, pkg.version);
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
     if (pathname === "/muse.md" && request.method === "GET") {
       const host = new URL(request.url).host;
@@ -101,7 +101,7 @@ const site: ExportedHandler<Env> = {
       });
     }
     if (pathname.startsWith("/updates/") && request.method === "GET") return handleUpdates(request, env, updateWorkflow);
-    return new Response("Not found", { status: 404 });
+    return site(request, env);
   },
 };
 
@@ -120,7 +120,7 @@ function providerFor(origin: string): OAuthProvider<Env> {
     provider = new OAuthProvider<Env>({
       apiRoute: "/mcp",
       apiHandler: mcp,
-      defaultHandler: site,
+      defaultHandler: pages,
       authorizeEndpoint: "/authorize",
       tokenEndpoint: "/token",
       clientRegistrationEndpoint: "/register",

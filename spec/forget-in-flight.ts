@@ -1,6 +1,6 @@
 // Forget (src/vault.ts forgetLogin: login, session, every tx: and link: row,
 // in serial()) against requests that loaded their state before it ran.
-// Sign-in "a" is on /authorize, "s" on /signin with a link (src/authorize.ts
+// Sign-in "a" is on /authorize, "s" on /signin with a link (src/signin.ts
 // attemptLogin): load, Wilma login, consumeLinkNonce (signin only), then
 // saveLoginFor, which deletes the sign-in and saves in one turn or stops.
 // Tool call "t": a Wilma login, then the session store's saveSession, which

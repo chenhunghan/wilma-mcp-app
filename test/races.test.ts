@@ -6,9 +6,10 @@
  */
 import { AuthenticationError } from "@wilm-ai/wilma-client/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleAuthorize, handleSignInLink } from "../src/authorize.js";
+import { handleAuthorize } from "../src/authorize.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
+import { handleSignInLink } from "../src/signin.js";
 import { createSignInLink } from "../src/signin-link.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
 import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";

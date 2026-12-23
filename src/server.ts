@@ -28,18 +28,18 @@ import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
 import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
-const WORKER_INSTRUCTIONS = `${INSTRUCTIONS}
-- This WilmAI runs on the user's own Cloudflare Worker, not on their computer. Logging in happens on the Worker's own sign-in page: when a tool returns a sign-in link, relay it exactly. There is no local login page, proxy setting or environment variable to configure here.
-- Several apps may share this Worker (ChatGPT, Muse, Claude); they share one Wilma session.`;
+const SERVER_INSTRUCTIONS = `${INSTRUCTIONS}
+- This WilmAI is the user's own server, wilma-mcp-app. Logging in happens on that server's own sign-in page: when a tool returns a sign-in link, relay it exactly. There is no other login page, proxy setting or environment variable to configure here.
+- Several apps may share this server (ChatGPT, Muse, Claude); they share one Wilma session.`;
 
 export function createServer(version: string, env: Env, origin: string, updatesLink: string | null = null): McpServer {
   const instructions = updatesLink
-    ? `${WORKER_INSTRUCTIONS}
+    ? `${SERVER_INSTRUCTIONS}
 - Automatic updates are off for this server. Once, tell the user to open ${updatesLink} and click Commit changes in GitHub.`
-    : WORKER_INSTRUCTIONS;
+    : SERVER_INSTRUCTIONS;
   const server = new McpServer({ name: "wilma", title: "WilmAI (self-hosted)", version }, { instructions });
 
-  // Attachments come back in the answer; there's no disk to save them to.
+  // Attachments come back in the answer; Cloudflare has no disk to save them to.
   registerWilmaTools(server, { withAccess: (run) => withAccess(env, origin, run) });
 
   server.registerTool(
@@ -167,7 +167,7 @@ export function createServer(version: string, env: Env, origin: string, updatesL
     {
       title: "Wilma account status",
       description:
-        "Whether a Wilma login is connected to this server: its Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists. Also the address of this server's Settings page, where the user sees and disconnects connected apps and logs out of or forgets the Wilma login.",
+        "Whether a Wilma login is connected to this server: its Wilma, username, role (\"guardian\", or \"student\" for a student's own login) and the children it lists. Also the address of this server's Settings page, where the user logs out of or forgets the Wilma login and, on Cloudflare, sees and disconnects connected apps.",
       inputSchema: z.object({}),
       annotations: { title: "Wilma account status", ...READ_ONLY },
     },

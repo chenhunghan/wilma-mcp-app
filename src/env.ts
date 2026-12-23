@@ -22,6 +22,19 @@ export interface Env {
   /** The OAuth provider's clients and grants */
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
+  /** Never set on Cloudflare: the server runs on the owner's own computer (src/local) */
+  LOCAL?: OwnComputer;
+}
+
+/**
+ * What differs on the owner's own computer: no HTTPS, OAuth or Cloudflare
+ * dashboard, and nothing between fetch() and the home network.
+ */
+export interface OwnComputer {
+  /** The command that forgets everything, for when the PIN is lost */
+  reset: string;
+  /** Fetches from public addresses only, as Cloudflare's `global_fetch_strictly_public` makes fetch() do */
+  fetchPublic: (url: URL) => Promise<Response>;
 }
 
 export function ownerPin(env: Env): string | undefined {
