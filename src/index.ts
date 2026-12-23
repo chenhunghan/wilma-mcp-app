@@ -35,6 +35,9 @@ const REGISTRATIONS = {
   all: { limit: 10, windowMs: 3_600_000 },
 };
 
+/** The SDK's default logger writes warnings about requests to the console */
+const QUIET = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+
 async function limitRegistration(request: Request, env: Env): Promise<Response | null> {
   const vault = vaultOf(env);
   const key = await clientKey(request);
@@ -80,7 +83,7 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
     if (await revokedGrant(env, grantOf(token), ctx)) return refused();
     const origin = new URL(request.url).origin;
     const link = await updatesLink(env, origin);
-    return createMcpHandler(() => createServer(pkg.version, env, origin, link)).fetch(request);
+    return createMcpHandler(() => createServer(pkg.version, env, origin, link), { logger: QUIET }).fetch(request);
   },
 };
 
