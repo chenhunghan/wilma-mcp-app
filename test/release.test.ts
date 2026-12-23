@@ -32,4 +32,23 @@ describe("release-please", () => {
       "if: github.repository == 'chenhunghan/wilma-mcp-app'",
     );
   });
+
+  it.skipIf(!existsSync(workflow))("publishes to npm upstream only, for a release only, and without a stored token", () => {
+    const job = read(workflow).split("\n  npm:\n")[1];
+    expect(job).toContain("if: github.repository == 'chenhunghan/wilma-mcp-app' && needs.release-please.outputs.release_created == 'true'\n");
+    expect(job).toContain("id-token: write");
+    expect(job).toContain("run: npm publish --access public\n");
+    expect(read(workflow)).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN/);
+    // npm refuses a trusted publish from another repository than the package names
+    expect(pkg.repository.url).toBe("git+https://github.com/chenhunghan/wilma-mcp-app.git");
+    expect(pkg.private).toBeUndefined();
+  });
+});
+
+describe("the command for people's own computers", () => {
+  it.skipIf(!existsSync(".github/workflows/ci.yml"))("is tested on the oldest Node.js that package.json allows", () => {
+    const { engines } = JSON.parse(read("package.json"));
+    const oldest = /^>=(\d+\.\d+)$/.exec(engines.node)![1];
+    expect(read(".github/workflows/ci.yml")).toContain(`node: ["${oldest}.0", `);
+  });
 });
