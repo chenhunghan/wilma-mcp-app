@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.4.0...wilma-mcp-app-v0.4.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep double clicks and slow answers from breaking a sign-in ([#20](https://github.com/chenhunghan/wilma-mcp-app/issues/20)) ([f478cbe](https://github.com/chenhunghan/wilma-mcp-app/commit/f478cbed95f2c0e0d43096c3389efe89d32356aa))
+* move plain HTTP to HTTPS, and check for updates daily ([#17](https://github.com/chenhunghan/wilma-mcp-app/issues/17)) ([1c792c3](https://github.com/chenhunghan/wilma-mcp-app/commit/1c792c3e8cfc503db08773facd485737ca38d5bb))
+
 ## [0.4.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.3.0...wilma-mcp-app-v0.4.0) (2026-12-20)
 
 
