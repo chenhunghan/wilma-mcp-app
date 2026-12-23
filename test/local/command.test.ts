@@ -113,7 +113,8 @@ describe("the command on the owner's own computer", () => {
     expect(new Set(await Promise.all(all.map((a) => a.origin()))).size).toBe(1);
     const answers = (await Promise.all(all.flatMap((a) => Array.from({ length: 8 }, () => a.call("wilma_login"))))).map((answer) => /signin\?t=/.test(answer));
     expect(answers.filter(Boolean)).toHaveLength(LIMITS.maxLinksPerHour);
-    expect(running()).toHaveLength(1);
+    // The others found the data in use, and end
+    await until(() => running().length === 1);
     // Nothing but MCP, on either stream
     expect(all.flatMap((a) => a.noise)).toEqual([]);
     expect(await all[0].close()).toBe(0);
