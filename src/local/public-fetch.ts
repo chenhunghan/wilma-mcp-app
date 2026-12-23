@@ -18,6 +18,12 @@ import { DOWNLOAD_TIMEOUT_MS } from "@wilm-ai/wilma-client/core";
 /** As fetch() follows them */
 const MAX_REDIRECTS = 20;
 
+/** IPv4 addresses, also as they're reached through NAT64 */
+function add4(list: BlockList, address: string, bits: number): void {
+  list.addSubnet(address, bits, "ipv4");
+  list.addSubnet(`64:ff9b::${address}`, 96 + bits, "ipv6");
+}
+
 // IANA's special-purpose registries: everything that isn't an ordinary address on the internet
 const closed = new BlockList();
 for (const range of [
@@ -38,9 +44,7 @@ for (const range of [
   "240.0.0.0/4", // reserved, broadcast
 ]) {
   const [address, bits] = range.split("/");
-  closed.addSubnet(address, Number(bits), "ipv4");
-  // The same address through NAT64
-  closed.addSubnet(`64:ff9b::${address}`, 96 + Number(bits), "ipv6");
+  add4(closed, address, Number(bits));
 }
 closed.addSubnet("2001::", 23, "ipv6"); // protocol assignments, Teredo
 closed.addSubnet("2001:db8::", 32, "ipv6"); // documentation
@@ -56,7 +60,9 @@ open6.addSubnet("64:ff9b::", 96, "ipv6"); // NAT64: how an IPv6-only network rea
 function ownNetworks(): BlockList {
   const own = new BlockList();
   for (const { address, cidr, family } of Object.values(networkInterfaces()).flatMap((i) => i ?? [])) {
-    own.addSubnet(address, Number(cidr?.split("/")[1] ?? (family === "IPv4" ? 32 : 128)), family === "IPv4" ? "ipv4" : "ipv6");
+    const bits = cidr?.split("/")[1];
+    if (family === "IPv4") add4(own, address, Number(bits ?? 32));
+    else own.addSubnet(address, Number(bits ?? 128), "ipv6");
   }
   return own;
 }

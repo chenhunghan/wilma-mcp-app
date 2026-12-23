@@ -41,8 +41,8 @@ describe("addresses a bulletin's link may lead to", () => {
       ],
     });
     try {
-      for (const address of ["85.76.1.1", "2001:14ba:1:2::1"]) expect(isPublicAddress(address), address).toBe(false);
-      for (const address of ["85.76.2.1", "2001:14ba:1:3::1"]) expect(isPublicAddress(address), address).toBe(true);
+      for (const address of ["85.76.1.1", "64:ff9b::85.76.1.1", "2001:14ba:1:2::1"]) expect(isPublicAddress(address), address).toBe(false);
+      for (const address of ["85.76.2.1", "64:ff9b::85.76.2.1", "2001:14ba:1:3::1"]) expect(isPublicAddress(address), address).toBe(true);
     } finally {
       vi.mocked(os.networkInterfaces).mockReturnValue({});
     }
