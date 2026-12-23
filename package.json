@@ -1,10 +1,24 @@
 {
   "name": "wilma-mcp-app",
   "version": "0.4.1",
-  "private": true,
-  "description": "Self-hosted WilmAI on Cloudflare Workers: Wilma (Finnish school system) as a remote MCP server for ChatGPT, Muse and Claude.",
+  "description": "Wilma (Finnish school system) as an MCP server for ChatGPT, Muse, Claude and other assistants. Runs on your own computer or in your own Cloudflare account. Built on WilmAI; unofficial.",
+  "homepage": "https://github.com/chenhunghan/wilma-mcp-app#readme",
+  "bugs": "https://github.com/chenhunghan/wilma-mcp-app/issues",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chenhunghan/wilma-mcp-app.git"
+  },
   "type": "module",
+  "bin": {
+    "wilma-mcp-app": "dist/local/index.js"
+  },
+  "files": [
+    "dist/local"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "wrangler dev --var WILMA_ALLOWED_COLOS:",
     "deploy": "node scripts/update-bootstrap.mjs && wrangler deploy --var \"UPDATES_OFF:$(node scripts/update-bootstrap.mjs --var)\"",
@@ -12,23 +26,24 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "build:check": "wrangler deploy --dry-run --outdir dist",
-    "check:models": "node scripts/check-models.mjs"
-  },
-  "dependencies": {
-    "@cloudflare/workers-oauth-provider": "^1.5.0",
-    "@modelcontextprotocol/server": "^2.6.0",
-    "@wilm-ai/wilma-client": "^1.12.1",
-    "zod": "^4.2.0"
+    "check:models": "node scripts/check-models.mjs",
+    "build:local": "node scripts/build-local.mjs",
+    "prepack": "npm run build:local"
   },
   "devDependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
     "@cloudflare/workers-types": "^5.20261028.1",
     "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26",
+    "@wilm-ai/wilma-client": "^1.12.1",
+    "esbuild": "0.28.2",
     "miniflare": "^5.20261216.0",
     "typescript": "^5.9.3",
     "vitest": "^5.0.3",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.176.0",
+    "zod": "^4.2.0"
   },
   "cloudflare": {
     "bindings": {
