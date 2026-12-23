@@ -50,6 +50,6 @@ export async function handleUpdates(request: Request, env: Env, template: string
 <li>Add a file named <code>${WORKFLOW_PATH}</code> with the contents of <code>${TEMPLATE_PATH}</code> from that repository (also on <a href="https://github.com/chenhunghan/wilma-mcp-app/blob/main/${TEMPLATE_PATH}">GitHub</a>).</li>
 <li>Click <strong>Commit changes</strong>.</li>
 </ol>
-<p class="muted">From then on your copy checks for a new release every Monday, and Cloudflare redeploys your server.</p>`,
+<p class="muted">From then on your copy checks for a new release once a day, and Cloudflare redeploys your server.</p>`,
   });
 }

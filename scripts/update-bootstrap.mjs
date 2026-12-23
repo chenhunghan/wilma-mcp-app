@@ -6,7 +6,7 @@
 // lives at docs/update-wilma-mcp-app.yml (kept identical to the real
 // workflow by test/update-bootstrap.test.ts), and when the workflow is
 // missing we print a link to GitHub's editor prefilled with it: one click,
-// one commit, and weekly updates work from then on.
+// one commit, and daily update checks work from then on.
 //
 // This must never fail the build and never print secrets: the git remote is
 // only parsed for owner/repo, never echoed.
@@ -72,7 +72,7 @@ export function bootstrapNotice({ root, env = process.env }) {
   const lines = [
     "",
     "==================================================================",
-    "One-time step to turn on weekly auto-updates",
+    "One-time step to turn on auto-updates",
     "",
     "Cloudflare's copy of wilma-mcp-app does not include the update",
     "workflow, so this copy will not update itself yet. Add it once:",
@@ -96,7 +96,7 @@ export function bootstrapNotice({ root, env = process.env }) {
   }
   lines.push(
     "",
-    "From then on your copy checks for a new release every Monday and",
+    "From then on your copy checks for a new release every day and",
     "Cloudflare redeploys it. To update right away afterwards:",
     "GitHub → your copy → Actions → Update wilma-mcp-app → Run workflow.",
     "==================================================================",

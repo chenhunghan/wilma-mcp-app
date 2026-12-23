@@ -12,7 +12,7 @@ Include what you found, the steps to reproduce it, and the version
 Wilma password, PIN, verification code or anyone's school data.
 
 You get an answer within a week. Fixes ship as a release; servers with
-automatic updates turned on pick it up on the next Monday, or at once from
+automatic updates turned on pick it up within a day, or at once from
 *Actions → Update wilma-mcp-app*.
 
 ## In scope
