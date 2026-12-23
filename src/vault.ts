@@ -471,12 +471,15 @@ export class Vault {
   }
 
   /**
-   * A later step of a sign-in, saved only while it still exists: a request
-   * that loaded it before another finished it must not bring it back.
+   * A later step of a sign-in, saved only while it's still at the stage the
+   * request loaded: a slow request must not bring a finished sign-in back, nor
+   * undo a step made meanwhile. Each step renews the sign-in's 15 minutes,
+   * also when they ran out while the request was under way.
    */
-  updateSignIn(id: string, tx: SignInTransaction): Promise<boolean> {
+  updateSignIn(id: string, tx: SignInTransaction, loaded: SignInTransaction["stage"]): Promise<boolean> {
     return this.serial(async () => {
-      if (!(await this.storage.get(`tx:${id}`))) return false;
+      const saved = await this.getExpiring<SignInTransaction>(`tx:${id}`, true);
+      if (saved?.stage !== loaded) return false;
       await this.putExpiring(`tx:${id}`, tx, LIMITS.signInMs);
       return true;
     });
@@ -523,10 +526,11 @@ export class Vault {
     await this.storage.put(key, rec);
   }
 
-  private async getExpiring<T>(key: string): Promise<T | null> {
+  /** `orExpired`: also a record that has expired but is still stored. */
+  private async getExpiring<T>(key: string, orExpired = false): Promise<T | null> {
     const rec = await this.storage.get<Expiring>(key);
     if (!rec) return null;
-    if (rec.exp <= this.now()) {
+    if (rec.exp <= this.now() && !orExpired) {
       await this.storage.delete(key);
       return null;
     }

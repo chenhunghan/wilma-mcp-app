@@ -76,6 +76,28 @@ function post(path: string, page: { cookie: string; tx: string }, fields: Record
   });
 }
 
+const WILMA = { school: "Helsingin kaupunki", username: "parent", password: "pw-1" };
+const OK = { status: "ok", client: { exportSession: () => "{}" } } as never;
+const CODE_NEEDED = { status: "code_needed" } as never;
+const wrongPassword = () => Promise.reject(new AuthenticationError("Invalid username or password"));
+
+/** Wilma's answer to the next login, given only when the test says so. */
+function holdLogin() {
+  let arrive!: () => void;
+  let answer!: (result: Promise<never>) => void;
+  const arrived = new Promise<void>((r) => (arrive = r));
+  const held = new Promise<never>((r) => (answer = r));
+  vi.mocked(tryLogin).mockImplementationOnce(() => (arrive(), held));
+  return { arrived, answer: (result: never | Promise<never>) => answer(Promise.resolve(result)) };
+}
+
+/** An /authorize sign-in at its Wilma step: the PIN given, no login saved. */
+async function atWilmaStep(env: Env) {
+  const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
+  await handleAuthorize(post("/authorize", page, { pin: PIN }), env);
+  return page;
+}
+
 beforeEach(() => {
   vi.mocked(tryLogin).mockReset();
   vi.mocked(tryLogin).mockImplementation(async () => {
@@ -104,6 +126,180 @@ describe("one sign-in link", () => {
   });
 });
 
+describe("a Wilma login over the limit", () => {
+  /** Four wrong passwords, then the fifth login still waiting for Wilma. */
+  async function fifthLogin(send: (fields: Record<string, string>) => Promise<Response>) {
+    for (let i = 1; i < LIMITS.maxAttempts; i++) {
+      vi.mocked(tryLogin).mockImplementationOnce(wrongPassword);
+      await send({ ...WILMA, password: `wrong-${i}` });
+    }
+    const wilma = holdLogin();
+    const fifth = send(WILMA);
+    await wilma.arrived;
+    return { wilma, fifth };
+  }
+
+  it("doesn't take the link from the login still running", async () => {
+    const { env, vault } = setup();
+    const link = (await createSignInLink(vault, new Sealer(KEY), ORIGIN))!;
+    const page = await open(await handleSignInLink(new Request(link), env));
+    const send = (fields: Record<string, string>) => handleSignInLink(post("/signin", page, fields), env);
+    const { wilma, fifth } = await fifthLogin(send);
+    expect((await send(WILMA)).status).toBe(429);
+    wilma.answer(OK);
+    expect((await fifth).status).toBe(200);
+    expect(await vault.loadLogin()).toMatchObject({ password: WILMA.password });
+    expect(tryLogin).toHaveBeenCalledTimes(LIMITS.maxAttempts);
+  });
+
+  it("doesn't end an app's sign-in while its login runs", async () => {
+    const { env, completeAuthorization } = setup();
+    const page = await atWilmaStep(env);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const { wilma, fifth } = await fifthLogin(send);
+    expect((await send(WILMA)).status).toBe(429);
+    wilma.answer(OK);
+    expect((await fifth).status).toBe(200);
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
+  });
+
+  it("is refused in every tab that opens the link, not only where the five were made", async () => {
+    const { env, vault } = setup();
+    const link = (await createSignInLink(vault, new Sealer(KEY), ORIGIN))!;
+    vi.mocked(tryLogin).mockImplementation(wrongPassword);
+    const statuses: number[] = [];
+    for (let i = 0; i <= LIMITS.maxAttempts; i++) {
+      const page = await open(await handleSignInLink(new Request(link), env));
+      statuses.push((await handleSignInLink(post("/signin", page, WILMA), env)).status);
+    }
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 429]);
+    expect(tryLogin).toHaveBeenCalledTimes(LIMITS.maxAttempts);
+  });
+});
+
+describe("a double click on a link's Wilma step", () => {
+  it("saves the login even when the click that lost the link answers first", async () => {
+    const { env, vault } = setup();
+    const link = (await createSignInLink(vault, new Sealer(KEY), ORIGIN))!;
+    const page = await open(await handleSignInLink(new Request(link), env));
+    // The winner's save takes longer to reach the vault than everything the other click does
+    const save = vault.saveLoginFor.bind(vault);
+    vi.spyOn(vault, "saveLoginFor").mockImplementation(async (...args) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return save(...args);
+    });
+    const click = () => handleSignInLink(post("/signin", page, WILMA), env);
+    const answers = await Promise.all([click(), click()]);
+    expect(await vault.loadLogin()).toMatchObject({ password: WILMA.password });
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 410]);
+  });
+});
+
+describe("a sign-in that moved on while Wilma answered", () => {
+  it("keeps the code step and its password when a wrong password is answered late", async () => {
+    const { env, vault } = setup();
+    const page = await atWilmaStep(env);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const wilma = holdLogin();
+    const late = send({ ...WILMA, password: "wrong" });
+    await wilma.arrived;
+    vi.mocked(tryLogin).mockImplementationOnce(async () => CODE_NEEDED);
+    expect(await (await send(WILMA)).text()).toContain('name="code"');
+    wilma.answer(wrongPassword());
+    // The late answer shows the step the sign-in is at, not the one it left
+    const shown = await late;
+    expect(await shown.text()).toContain('name="code"');
+    expect(shown.status).toBe(200);
+    expect(await vault.getSignIn(page.tx)).toMatchObject({ stage: "mfa", password: WILMA.password });
+    expect((await send({ code: "123456", setup_key: "" })).status).toBe(200);
+    expect(vi.mocked(tryLogin).mock.lastCall![1]).toMatchObject({ password: WILMA.password });
+  });
+
+  it("keeps the first of two logins that both reach the code step", async () => {
+    const { env, vault } = setup();
+    const page = await atWilmaStep(env);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const wilma = holdLogin();
+    const slow = send({ ...WILMA, password: "slow" });
+    await wilma.arrived;
+    vi.mocked(tryLogin).mockImplementationOnce(async () => CODE_NEEDED);
+    await send({ ...WILMA, password: "first" });
+    wilma.answer(CODE_NEEDED);
+    expect(await (await slow).text()).toContain('name="code"');
+    expect((await vault.getSignIn(page.tx))?.password).toBe("first");
+  });
+
+  it("isn't taken back to the PIN by a wrong one answered after the right one", async () => {
+    const { env, vault } = setup();
+    const page = await open(await handleAuthorize(new Request(`${ORIGIN}/authorize?response_type=code`), env));
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const [, late] = await Promise.all([send({ pin: PIN }), send({ pin: "0000" })]);
+    expect((await vault.getSignIn(page.tx))?.stage).toBe("wilma");
+    expect(await late.text()).toContain('name="password"');
+  });
+
+  it("says it ended, not that the password was wrong, when an earlier click finished it", async () => {
+    const { env } = setup();
+    const page = await atWilmaStep(env);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    const wilma = holdLogin();
+    const late = send({ ...WILMA, password: "wrong" });
+    await wilma.arrived;
+    expect((await send(WILMA)).status).toBe(200);
+    wilma.answer(wrongPassword());
+    const shown = await late;
+    const html = await shown.text();
+    expect(html).not.toContain("<form");
+    expect(html).toContain("connect again");
+    expect(shown.status).toBe(409);
+  });
+
+  /** Moves a sign-in to "Which Wilma?", as a search with two matches does. */
+  async function atSchoolStep(env: Env, vault: Vault) {
+    const page = await atWilmaStep(env);
+    const choices = [
+      { url: "https://helsinki.inschool.fi", name: "Helsingin kaupunki" },
+      { url: "https://espoo.inschool.fi", name: "Espoon kaupunki" },
+    ];
+    await vault.updateSignIn(page.tx, { ...(await vault.getSignIn(page.tx))!, stage: "school", choices }, "wilma");
+    return page;
+  }
+
+  it("tells both clicks on Which Wilma? that the password was wrong", async () => {
+    const { env, vault } = setup();
+    const page = await atSchoolStep(env, vault);
+    vi.mocked(tryLogin).mockImplementation(wrongPassword);
+    const click = () =>
+      handleAuthorize(post("/authorize", page, { choice: "https://helsinki.inschool.fi", username: "parent", password: "wrong" }), env);
+    for (const answer of await Promise.all([click(), click()])) {
+      expect(await answer.text()).toContain("Wilma didn&#39;t accept that username and password.");
+    }
+  });
+
+  it("spends no login on a form from an earlier step, sent again", async () => {
+    const { env, vault } = setup();
+    const page = await atSchoolStep(env, vault);
+    const send = (fields: Record<string, string>) => handleAuthorize(post("/authorize", page, fields), env);
+    vi.mocked(tryLogin).mockImplementationOnce(wrongPassword);
+    await send({ choice: "https://helsinki.inschool.fi", username: "parent", password: "wrong" });
+    // Back to "Which Wilma?", now with the other one: the password mustn't go to Helsinki's
+    const back = await send({ choice: "https://espoo.inschool.fi", username: "parent", password: "pw-1" });
+    expect(tryLogin).toHaveBeenCalledTimes(1);
+    expect(back.status).toBe(200);
+    expect(await back.text()).toContain('name="school"');
+
+    // The PIN's form at the Wilma step, and the Wilma form at the code step: the step it's at, no error
+    const again = await send({ pin: PIN });
+    expect(again.status).toBe(200);
+    vi.mocked(tryLogin).mockImplementationOnce(async () => CODE_NEEDED);
+    await send(WILMA);
+    const code = await send(WILMA);
+    expect(code.status).toBe(200);
+    expect(await code.text()).toContain('name="code"');
+    expect(tryLogin).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("one sign-in on /authorize", () => {
   it("connects the app once when the PIN form is sent twice", async () => {
     const { env, vault, completeAuthorization } = setup();
@@ -115,6 +311,15 @@ describe("one sign-in on /authorize", () => {
     ]);
     expect(completeAuthorization).toHaveBeenCalledTimes(1);
     expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
+  });
+
+  it("tells the second click on Log in, the one the browser shows, how to go on", async () => {
+    const { env, completeAuthorization } = setup();
+    const page = await atWilmaStep(env);
+    const [first, second] = await Promise.all([1, 2].map(() => handleAuthorize(post("/authorize", page, WILMA), env)));
+    expect(completeAuthorization).toHaveBeenCalledTimes(1);
+    expect([first.status, second.status]).toEqual([200, 409]);
+    expect(await second.text()).toContain("connect again if it isn");
   });
 });
 

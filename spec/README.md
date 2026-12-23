@@ -9,8 +9,8 @@ Each model is a small hand-written abstraction of the code it names, not the
 code itself: when that code changes, change the model with it. Each model's
 header names the tests that run the same steps against the real code.
 
-Every `const BROKEN_… = false` switch puts back one bug that a model found
-(December 2026). `scripts/check-models.mjs` checks that each model holds, and
+Every `const BROKEN_… = false` switch puts back one bug, found by a model or by
+reading the code (December 2026), or takes away one check. `scripts/check-models.mjs` checks that each model holds, and
 that it fails with each switch turned on alone, so a model that checks
 nothing can't pass.
 
@@ -24,4 +24,7 @@ Known and accepted (not modelled as rules):
   the start).
 - Two booking calls at once for two slots can both post; Wilma decides.
 - "5 Wilma logins per sign-in" renews after 15 minutes while the sign-in is
-  used; the server-wide 10 per 15 minutes still holds.
+  used, also after a sixth was refused; the server-wide 10 per 15 minutes
+  still holds. The 5 per link don't renew: their count outlasts the link.
+- A sign-in whose link another one used up stays stored, sealed, until its own
+  15 minutes are over.

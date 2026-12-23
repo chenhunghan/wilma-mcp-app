@@ -113,6 +113,34 @@ describe("Vault", () => {
     expect(await vault.reserveWilmaLogin("c")).toMatchObject({ ok: false, scope: "server" });
   });
 
+  it("keeps a link's 5 logins used for as long as the link lives", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    const { nonce } = (await vault.issueLinkNonce())!;
+    for (let i = 0; i < LIMITS.maxAttempts; i++) expect((await vault.reserveWilmaLogin(`a${i}`, nonce)).ok).toBe(true);
+    now += LIMITS.signInMs - 1;
+    expect(await vault.peekLinkNonce(nonce)).toBe(true);
+    expect(await vault.reserveWilmaLogin("late", nonce)).toMatchObject({ ok: false, scope: "signin" });
+    now += 1;
+    expect(await vault.peekLinkNonce(nonce)).toBe(false);
+  });
+
+  it("saves a step only from the stage it was loaded at, and renews the sign-in each time", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    const tx = { kind: "authorize", browser: "b", stage: "wilma" } as const;
+    await vault.putSignIn("t", tx);
+    now += LIMITS.signInMs - 1;
+    const steps = ["first", "second"].map((password) => vault.updateSignIn("t", { ...tx, stage: "mfa", password }, "wilma"));
+    expect(await Promise.all(steps)).toEqual([true, false]);
+    now += LIMITS.signInMs - 1;
+    expect(await vault.getSignIn("t")).toMatchObject({ stage: "mfa", password: "first" });
+    // Accepted (spec/README.md): a step that took past the end still renews it
+    now += 2;
+    expect(await vault.updateSignIn("t", { ...tx, stage: "mfa" }, "mfa")).toBe(true);
+    expect(await vault.getSignIn("t")).toMatchObject({ stage: "mfa" });
+  });
+
   it("limits sign-in links per hour", async () => {
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
     for (let i = 0; i < LIMITS.maxLinksPerHour; i++) expect(await vault.issueLinkNonce()).not.toBeNull();
