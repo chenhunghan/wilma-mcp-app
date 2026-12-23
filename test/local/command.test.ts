@@ -220,10 +220,27 @@ describe("its pages", () => {
     const wilma = await fetch(link);
     expect(await wilma.text()).toContain("Log in to Wilma");
     expect(wilma.headers.getSetCookie()).toEqual([expect.stringMatching(/^wm-[\w-]+=[\w-]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=900$/)]);
-    // Chosen once: the same form again changes nothing
-    await post(link, { "new-pin": "9999", again: "9999" });
+    // Chosen once: the same form again changes nothing, and says so
+    const again = await post(link, { "new-pin": "9999", again: "9999" });
+    expect([again.status, await again.text()]).toEqual([409, expect.stringContaining("You already have a PIN")]);
     expect((await post(new URL("/settings", link).href, { action: "pin", pin: "9999" })).status).toBe(400);
     expect((await post(new URL("/settings", link).href, { action: "pin", pin: "1234" })).status).toBe(200);
+  });
+
+  it("keep the first PIN when several are sent at once, and tell the others", async () => {
+    const a = await assistant();
+    const link = await a.link();
+    const pins = ["1111", "2222", "3333", "4444", "5555", "6666"];
+    const answers = await Promise.all(pins.map((pin) => post(link, { "new-pin": pin, again: pin })));
+    expect(answers.map((r) => r.status).sort()).toEqual([303, 409, 409, 409, 409, 409]);
+    for (const refused of answers.filter((r) => r.status === 409)) {
+      const page = await refused.text();
+      expect(page).toContain("You already have a PIN");
+      // Its button goes on where the first one went
+      expect(new URL(/href="(\/signin[^"]+)"/.exec(page)![1], link).href).toBe(link);
+    }
+    const kept = pins[answers.findIndex((r) => r.status === 303)];
+    expect((await post(new URL("/settings", link).href, { action: "pin", pin: kept })).status).toBe(200);
   });
 
   it("let nobody without a sign-in link choose the PIN", async () => {

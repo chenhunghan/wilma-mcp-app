@@ -8,7 +8,7 @@ import { checkSignInLink, createSignInLink } from "../signin-link.js";
 import { site } from "../site.js";
 import { WilmaVault } from "../vault-do.js";
 import { LIMITS } from "../vault.js";
-import { choosePinPage } from "./choose-pin.js";
+import { choosePinPage, isPinForm } from "./choose-pin.js";
 import { fetchPublic } from "./public-fetch.js";
 
 /** The server while it runs: its bindings and the address of its pages. */
@@ -45,11 +45,12 @@ export const app = {
   setupUrl: ({ env, origin }: Running) => createSignInLink(vaultOf(env), sealer(env), origin),
 
   pages:
-    ({ env }: Running, choosePin: (pin: string) => void) =>
+    ({ env }: Running, choosePin: (pin: string) => boolean) =>
     async (request: Request): Promise<Response> => {
       const { pathname, searchParams } = new URL(request.url);
       if (pathname === "/") return new Response(null, { status: 302, headers: { Location: "/settings" } });
-      if (env.OWNER_PIN) return site(request, env);
+      // The PIN form also when it comes second, to say that there is a PIN already
+      if (env.OWNER_PIN && !(pathname === "/signin" && (await isPinForm(request)))) return site(request, env);
       if (pathname !== "/signin") return notSetUp();
       // Other users of this computer reach 127.0.0.1 too: only who has a sign-in link chooses the PIN
       const link = await checkSignInLink(vaultOf(env), sealer(env), searchParams.get("t") ?? "");

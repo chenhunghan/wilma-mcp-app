@@ -58,9 +58,12 @@ export async function runDaemon(dir: string, linger = Number(process.env["LOCAL_
   store.put("local", "port", web.port);
   const running: Running = { env, origin: web.origin };
   const pages = app.pages(running, (pin) => {
+    // Checked and kept without a pause between: of several sent at once, the first counts
+    if (store.get("local", "pin") !== undefined) return false;
     store.put("local", "pin", pin);
     app.setPin(env, pin);
     objects.restart();
+    return true;
   });
 
   const assistants = new Set<Socket>();
