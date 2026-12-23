@@ -64,6 +64,6 @@ function notSetUp(): Response {
   return page({
     title: "Not set up yet",
     status: 404,
-    body: `<h1>Not set up yet</h1><p>Run <code>${command("setup")}</code> in a terminal, or ask your assistant to log in to Wilma and open the link it gives you. There you choose your PIN and log in.</p>`,
+    body: `<p>Ask your assistant to log in to Wilma, and open the link it gives you.</p><p>Or run this in a terminal:</p><p class="say">${command("setup")}</p>`,
   });
 }

@@ -9,7 +9,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import pkg from "../package.json" with { type: "json" };
-import { handleAuthorize } from "./authorize.js";
+import { declined, handleAuthorize } from "./authorize.js";
 import { vaultOf, type Env } from "./env.js";
 import { grantOf, refreshTokenOf } from "./grants.js";
 import { landing } from "./landing.js";
@@ -93,6 +93,7 @@ const pages: ExportedHandler<Env> = {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === "/authorize") return handleAuthorize(request, env);
+    if (pathname === "/no" && request.method === "GET") return declined();
     if (pathname === "/" && request.method === "GET") return landing(request, env, pkg.version);
     if (pathname === "/muse.md" && request.method === "GET") {
       const host = new URL(request.url).host;

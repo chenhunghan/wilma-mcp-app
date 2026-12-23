@@ -19,7 +19,7 @@ describe("README", () => {
 
   it("shows the Muse prompt exactly as the Worker's page does", async () => {
     const env = { OWNER_PIN: "4821" } as unknown as Env;
-    const html = decode(await (await landing(new Request(`https://${host}/`), env, "0.0.0")).text());
+    const html = decode(await (await landing(new Request(`https://${host}/?for=muse`), env, "0.0.0")).text());
     const prompt = /data-copy="(Install wilma-mcp-app\.[^"]+)"/.exec(html)?.[1]?.replaceAll(host, "wilma-mcp-app.<you>.workers.dev");
     expect(prompt).toBeDefined();
     expect(readme).toContain(`\n  ${prompt}\n`);

@@ -17,11 +17,11 @@ function memoryStorage(): VaultStorage {
   };
 }
 
-function setup(opts: { resurrect?: boolean; clientId?: string } = {}) {
+function setup(opts: { resurrect?: boolean; clientId?: string; redirectUri?: string } = {}) {
   const vault = new Vault(memoryStorage(), { pin: "4821", encryptionKey: KEY });
   const clientId = opts.clientId ?? "c1";
   let grants = [
-    { id: "g1", clientId, userId: "owner", scope: [], metadata: {}, createdAt: 1_766_000_000, redirectUri: "https://agent.meta.ai/api/hatch/oauth/callback" },
+    { id: "g1", clientId, userId: "owner", scope: [], metadata: {}, createdAt: 1_766_000_000, redirectUri: opts.redirectUri ?? "https://agent.meta.ai/api/hatch/oauth/callback" },
   ];
   // resurrect: a token refresh that raced the revoke writes the grant back
   const revokeGrant = vi.fn(async (id: string) => {
@@ -63,18 +63,19 @@ describe("Settings page", () => {
     expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
     const html = await res.text();
     expect(html).toContain('name="pin"');
-    expect(html).not.toContain("Connected apps");
+    expect(html).not.toContain("Assistants");
   });
 
-  it("lists connected apps after the PIN, escaped, and disconnects one", async () => {
+  it("lists connected assistants after the PIN, asks, and disconnects one", async () => {
     const { env, revokeGrant } = setup();
     const { res, cookie } = await openSettings(env);
-    const html = await res.text();
-    expect(html).toContain("Muse &lt;script&gt;");
-    expect(html).toContain("agent.meta.ai");
+    expect(await res.text()).toContain("<small>Muse</small>");
+    const ask = await handleSettings(new Request(`${ORIGIN}/settings?show=assistants&id=g1`, { headers: { Cookie: cookie } }), env, "test");
+    expect(await ask.text()).toContain("Disconnect Muse?");
+    expect(revokeGrant).not.toHaveBeenCalled();
     const after = await handleSettings(post({ action: "disconnect", grant: "g1" }, { Cookie: cookie }), env, "test", noWait);
     expect(revokeGrant).toHaveBeenCalledWith("g1", "owner");
-    expect(await after.text()).toContain("Disconnected");
+    expect(await after.text()).toContain("Muse is disconnected");
   });
 
   it("refuses a disconnected app from then on, and doesn't list it when a refresh wrote its grant back", async () => {
@@ -84,9 +85,9 @@ describe("Settings page", () => {
     expect(await vault.grantRevoked("g1")).toBe(true);
     expect(revokeGrant).toHaveBeenCalledWith("g1", "owner");
     // The grant is back in the library's store, but /mcp and /token refuse it: it's gone for the owner
-    const html = await after.text();
-    expect(html).toContain("Disconnected.");
-    expect(html).toContain("No apps are connected.");
+    expect(await after.text()).toContain("Muse is disconnected");
+    const list = await handleSettings(new Request(`${ORIGIN}/settings?show=assistants`, { headers: { Cookie: cookie } }), env, "test");
+    expect(await list.text()).toContain("No assistant is connected");
   });
 
   it("closes Settings opened with the old PIN as soon as OWNER_PIN changes, before any PIN is entered", async () => {
@@ -98,14 +99,15 @@ describe("Settings page", () => {
     expect(await res.text()).toContain('name="pin"');
   });
 
-  it("names an app with a client metadata document by its verified host, not its own name", async () => {
-    const { env } = setup({ clientId: "https://muse.example/oauth/client.json" });
-    const html = await (await openSettings(env)).res.text();
-    expect(html).toContain("<strong>muse.example</strong>");
-    expect(html).not.toContain("Muse &lt;script&gt;");
+  it("names an assistant by where it goes back to, then its verified host, then its own word, escaped", async () => {
+    const elsewhere = "https://chat.example/callback";
+    const listed = async (opts: Parameters<typeof setup>[0]) => (await openSettings(setup(opts).env)).res.text();
+    expect(await listed({ clientId: "https://muse.example/oauth/client.json" })).toContain("<small>Muse</small>");
+    expect(await listed({ clientId: "https://muse.example/oauth/client.json", redirectUri: elsewhere })).toContain("<small>muse.example</small>");
+    expect(await listed({ redirectUri: elsewhere })).toContain("<small>Muse &lt;script&gt;</small>");
   });
 
-  it("closes every open Settings page on Close settings", async () => {
+  it("closes every open Settings page on Done", async () => {
     const { env, revokeGrant } = setup();
     const first = await openSettings(env);
     const second = await openSettings(env);
@@ -143,7 +145,7 @@ describe("Settings page", () => {
   it("doesn't say the PIN is digits", async () => {
     const { env } = setup();
     const html = await (await handleSettings(new Request(`${ORIGIN}/settings`), env, "test")).text();
-    expect(html).not.toContain("pattern=");
+    expect(html).not.toContain("inputmode=");
   });
 
   it("refuses changes without the settings cookie or from another site", async () => {
@@ -154,13 +156,15 @@ describe("Settings page", () => {
     expect(revokeGrant).not.toHaveBeenCalled();
   });
 
-  it("forgets the login only when confirmed", async () => {
+  it("asks before it forgets the login", async () => {
     const { env, vault } = setup();
     await vault.saveLogin({ baseUrl: "https://helsinki.inschool.fi", username: "parent", password: "pw" }, "{}", false);
     const { cookie } = await openSettings(env);
-    await handleSettings(post({ action: "forget" }, { Cookie: cookie }), env, "test");
+    const page = (show: string) => handleSettings(new Request(`${ORIGIN}/settings?show=${show}`, { headers: { Cookie: cookie } }), env, "test");
+    expect(await (await page("login")).text()).not.toContain('value="forget"');
+    expect(await (await page("delete")).text()).toContain('value="forget"');
     expect(await vault.loadLogin()).not.toBeNull();
-    await handleSettings(post({ action: "forget", confirm: "yes" }, { Cookie: cookie }), env, "test");
+    await handleSettings(post({ action: "forget" }, { Cookie: cookie }), env, "test");
     expect(await vault.loadLogin()).toBeNull();
   });
 

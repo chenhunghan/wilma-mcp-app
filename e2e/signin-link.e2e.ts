@@ -4,13 +4,14 @@
  * in to Wilma again there. The link is made by the Worker itself, over /mcp
  * with the token the chat app got.
  */
+import { expectAccessible } from "./support/accessible.js";
 import { PARENT, expect, test } from "./support/fixtures.js";
 import { RENEWED, bindingCookies, signInStep } from "./support/browser.js";
 import { enterPin, expectBackInChatApp, logInToWilma, startConnect } from "./support/flows.js";
 import { callTool } from "./support/oauth.js";
 import { TEST_PIN } from "./support/worker.js";
 
-test("a one-time sign-in link from wilma_login: PIN, prefilled Wilma, wrong password, password, Logged in, link used up", async ({
+test("a one-time sign-in link from wilma_login: PIN, the saved account, wrong password, password, Done, link used up", async ({
   page,
   worker,
   wilma,
@@ -33,34 +34,41 @@ test("a one-time sign-in link from wilma_login: PIN, prefilled Wilma, wrong pass
   const signin = await phone.context.newPage();
   await signin.goto(link!);
   // A login is saved, so whoever holds the link needs the PIN before guessing its password
-  await expect(signin.getByRole("heading", { name: "Log in to Wilma" })).toBeVisible();
+  await expect(signin.getByRole("heading", { name: "Enter your PIN" })).toBeVisible();
+  await expectAccessible(signin);
   await expect(signin.getByLabel("Wilma password")).toHaveCount(0);
-  await expect(signin.getByText("Log in to Wilma again")).toHaveCount(0);
   const wrongPin = await signInStep(signin, async () => {
-    await signin.getByLabel("PIN").fill("0000");
-    await signin.getByRole("button", { name: "Continue" }).click();
+    await signin.getByLabel("Your PIN").fill("0000");
+    await signin.getByRole("button", { name: "Next" }).click();
   });
   expect(wrongPin.status).toBe(400);
   await expect(signin.getByRole("alert").filter({ hasText: "That PIN isn't right." })).toBeVisible();
   await signInStep(signin, async () => {
-    await signin.getByLabel("PIN").fill(TEST_PIN);
-    await signin.getByRole("button", { name: "Continue" }).click();
+    await signin.getByLabel("Your PIN").fill(TEST_PIN);
+    await signin.getByRole("button", { name: "Next" }).click();
   });
-  await expect(signin.getByLabel("School's Wilma")).toHaveValue("Helsingin kaupunki");
-  await expect(signin.getByLabel("Wilma username")).toHaveValue(PARENT.username);
+  await expect(signin.getByRole("heading", { name: "Log in to Wilma again" })).toBeVisible();
+  await expect(signin.getByText("Helsingin kaupunki")).toBeVisible();
+  await expect(signin.getByLabel("Username")).toHaveValue(PARENT.username);
+  await expect(signin.getByLabel("Username")).not.toBeEditable();
+  await expectAccessible(signin);
   expect(await bindingCookies(phone.context, worker)).toHaveLength(1);
 
-  const wrong = await signInStep(signin, () => logInToWilma(signin, { ...PARENT, password: "wrong" }, ""));
+  const logIn = async (password: string) => {
+    await signin.getByLabel("Wilma password").fill(password);
+    await signin.getByRole("button", { name: "Log in" }).click();
+  };
+  const wrong = await signInStep(signin, () => logIn("wrong"));
   expect(wrong.status).toBe(400);
   expect(wrong.setCookies).toEqual([expect.stringMatching(RENEWED)]);
-  await expect(signin.getByRole("alert").filter({ hasText: "Wilma didn't accept that username and password." })).toBeVisible();
+  await expect(signin.getByRole("alert").filter({ hasText: "Wilma didn't accept that." })).toBeVisible();
 
-  const done = await signInStep(signin, () => logInToWilma(signin, PARENT, ""));
+  const done = await signInStep(signin, () => logIn(PARENT.password));
   expect(done.status).toBe(200);
   expect(done.setCookies).toEqual([expect.stringMatching(/Max-Age=0$/)]);
-  await expect(signin.getByRole("heading", { name: "Logged in to Wilma" })).toBeVisible();
+  await expect(signin.getByRole("heading", { name: "Done, you're logged in" })).toBeVisible();
   expect(wilma.accepted).toHaveLength(2);
 
   await signin.goto(link!);
-  await expect(signin.getByText("This sign-in link has expired or was already used.")).toBeVisible();
+  await expect(signin.getByRole("heading", { name: "This link doesn't work any more" })).toBeVisible();
 });

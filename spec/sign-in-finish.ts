@@ -11,9 +11,9 @@ const BROKEN_STEP_FROM_ANY_STAGE = false;  // a step written back after another 
 const BROKEN_WRONG_PIN_ADVANCES = false;   // a wrong PIN moves the sign-in on to the Wilma step
 type Req = "r1" | "r2" | "r3";
 type Outcome = "ok" | "code" | "fail";
-let hasSaved: boolean;                       // a Wilma login is saved: both starts are checked
+let hasSaved: boolean;                       // a Wilma login is saved, so the PIN finishes: both starts are checked
 type Rec = { exists: boolean; stage: number; by: Req | "none" };
-// stage: 0 PIN, 1 Wilma or school (two stages in the code), 2 two-step code; by: whose password the code step keeps
+// stage: 0 PIN, 1 school or Wilma login (two stages in the code, and the owner can go back to the school), 2 two-step code; by: whose password the code step keeps
 let rec: Rec = { exists: true, stage: 0, by: "none" };
 let pc = { r1: 0, r2: 0, r3: 0 };
 let snap: Record<Req, Rec> = { r1: rec, r2: rec, r3: rec };
@@ -35,14 +35,14 @@ export const load = (r: Req) => {
   if (pc[r] !== 0 || !rec.exists) return;
   pc = { ...pc, [r]: 1 }; snap = { ...snap, [r]: rec };
 };
-export const submit = (r: Req, pin: boolean, relogin: boolean, wilma: Outcome) => {
+export const submit = (r: Req, pin: boolean, wilma: Outcome) => {
   if (pc[r] !== 1) return;
   pc = { ...pc, [r]: 2 };
   const { stage, by } = snap[r];
   if (stage === 0) {
     if (!pin) { writeBack(r, BROKEN_WRONG_PIN_ADVANCES ? 1 : 0, by); return; }
     pinOk = true;
-    if (hasSaved && !relogin) { finishNow(); return; }
+    if (hasSaved) { finishNow(); return; }
     writeBack(r, 1, by);
     return;
   }

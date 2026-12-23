@@ -15,7 +15,7 @@ import {
 import { countCookies, readCookie, setCookie } from "./cookies.js";
 import { Sealer, ipNetwork, randomId } from "./crypto.js";
 import { encryptionKey, pinIsDigits, vaultOf, type Env } from "./env.js";
-import { escapeHtml, page } from "./html.js";
+import { TICK, ask, escapeHtml, field, page, pick, pinField } from "./html.js";
 import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
@@ -28,9 +28,6 @@ const COOKIE = "wm-";
 
 /** Sign-ins one IP may start per 15 minutes: plenty for a person, little for a script. */
 const STARTS_PER_IP = 20;
-
-const SIGN_IN_EXPIRED =
-  "This sign-in page timed out (15 minutes) or was opened in another browser. Go back to your chat app and connect again.";
 
 export async function handleSignInLink(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
@@ -45,13 +42,25 @@ export async function handleSignInLink(request: Request, env: Env): Promise<Resp
   const info = await vaultOf(env).loginInfo();
   return startSignIn(env, {
     kind: "signin",
-    stage: info ? "pin" : "wilma",
+    stage: info ? "pin" : "school",
     ...(info && { pinDigits: pinIsDigits(env) }),
     linkNonce: link.nonce,
     ...(info && {
       school: { url: info.baseUrl, name: info.label ?? info.baseUrl },
       username: info.username,
+      renews: true,
     }),
+  });
+}
+
+/** From Settings, so after the PIN: log in again, to the saved account or another one. */
+export async function signInAgain(env: Env): Promise<Response> {
+  const info = await vaultOf(env).loginInfo();
+  return startSignIn(env, {
+    kind: "signin",
+    ...(info
+      ? { stage: "wilma", school: { url: info.baseUrl, name: info.label ?? info.baseUrl }, username: info.username }
+      : { stage: "school" }),
   });
 }
 
@@ -77,7 +86,7 @@ export async function startSignIn(env: Env, start: Omit<SignInTransaction, "brow
 
 export async function continueSignIn(request: Request, env: Env): Promise<Response> {
   const form = await request.formData().catch(() => null);
-  if (!form) return errorPage("That request isn't a form from this page.", 400);
+  if (!form) return errorPage("Something is missing", "Go back to your assistant and start again.", 400);
   const id = String(form.get("tx") ?? "");
   const tx = /^[\w-]{10,40}$/.test(id) ? await vaultOf(env).getSignIn(id) : null;
   const secret = readCookie(request, env, `${COOKIE}${id}`);
@@ -91,13 +100,21 @@ export async function continueSignIn(request: Request, env: Env): Promise<Respon
   if (refused || !tx || !secret) {
     // Which check failed and how many sign-in cookies came, never their values: visible in `wrangler tail`
     console.log(`sign-in refused: ${refused}; sign-in cookies sent: ${countCookies(request, env, COOKIE)}`);
-    return errorPage(`${SIGN_IN_EXPIRED} (Reason: ${refused ?? "no-sign-in"}.)`, 400);
+    return page({
+      title: "This page is too old",
+      status: 400,
+      body: `<p>Go back to your assistant and start again.</p>
+<div class="end">${ask("Why?", `A page like this works for 15 minutes, in the browser where it was opened. (${refused ?? "no-sign-in"})`)}</div>`,
+    });
   }
   const res = await signInStep(request, env, form, id, tx);
   // The last step clears the cookie; every other one renews it
   if (!res.headers.has("Set-Cookie")) res.headers.append("Set-Cookie", bindCookie(env, id, secret));
   return res;
 }
+
+/** What went wrong with a step: with what was typed, or `elsewhere`, so that no field is marked wrong. */
+type Problem = string | { elsewhere: string };
 
 /**
  * Saves a step and shows it. If another request moved the sign-in on since this
@@ -109,7 +126,7 @@ async function showStep(
   id: string,
   tx: SignInTransaction,
   loaded: SignInTransaction["stage"],
-  error?: string,
+  error?: Problem,
 ): Promise<Response> {
   const vault = vaultOf(env);
   if (await vault.updateSignIn(id, tx, loaded)) return render(env, id, tx, error);
@@ -128,72 +145,65 @@ async function signInStep(
   // Another tab or an earlier click used the link. That click may still be
   // saving this sign-in's login, so the sign-in is left to it.
   if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage();
-  // An earlier step's form, sent again: show the step it's at. "Which Wilma?"
-  // sent again would log in to the one picked before, not the one picked now.
-  if ((tx.stage === "wilma" && !form.has("school")) || (tx.stage === "mfa" && !form.has("code"))) return render(env, id, tx);
   const loaded = tx.stage;
+  // "Another school", or none of the ones found: back to the search
+  if (form.has("other") && (tx.stage === "school" || tx.stage === "wilma") && !tx.renews) {
+    tx.stage = "school";
+    delete tx.school;
+    delete tx.choices;
+    delete tx.username;
+    return showStep(env, id, tx, loaded);
+  }
+  // Another step's form, sent again (the back button, a second click): show the step it's at.
+  // A password is only for the school it was typed for.
+  const sent = form.has("pin") ? "pin" : form.has("password") ? "wilma" : form.has("code") ? "mfa" : form.has("school") || form.has("choice") ? "school" : null;
+  if (sent !== tx.stage || (sent === "wilma" && form.get("at") !== tx.school?.url)) return render(env, id, tx);
 
   if (tx.stage === "pin") {
     const check = await vault.checkPin(String(form.get("pin") ?? ""), await clientKey(request));
-    if (!check.ok) return showStep(env, id, tx, loaded, pinError(env, check));
-    // Already logged in to Wilma (e.g. connecting a second app): done, unless
-    // the owner asked to log in again (another account, a new password). A
+    if (!check.ok) return showStep(env, id, tx, loaded, check.reason === "wrong" ? pinError(check) : { elsewhere: pinError(check) });
+    // Already logged in to Wilma (e.g. connecting a second app): done. A
     // sign-in link is for logging in again, so it always goes on.
     const info = await vault.loginInfo();
-    if (tx.kind === "authorize" && info && form.get("relogin") !== "yes") return finish(env, id, tx);
-    tx.stage = "wilma";
-    if (info) {
-      tx.school = { url: info.baseUrl, name: info.label ?? info.baseUrl };
-      tx.username = info.username;
-    }
+    if (tx.kind === "authorize" && info) return finish(env, id, tx);
+    tx.stage = tx.school ? "wilma" : "school";
     return showStep(env, id, tx, loaded);
   }
 
-  if (tx.stage === "wilma" || tx.stage === "school") {
-    const username = String(form.get("username") ?? tx.username ?? "").trim();
-    const password = String(form.get("password") ?? "");
-    tx.username = username;
-    // The Wilma: a choice from the list, a new search, or the one already picked
+  if (tx.stage === "school") {
     const picked = String(form.get("choice") ?? "");
-    const query = String(form.get("school") ?? "").trim();
-    if (tx.stage === "school" && picked) {
-      const choice = tx.choices?.find((c) => c.url === picked);
-      if (choice) tx.school = choice;
-    } else if (query && query !== tx.school?.name && query !== tx.school?.url) {
-      const resolved = await resolveSchool(query);
-      if ("error" in resolved) {
-        tx.stage = "wilma";
-        delete tx.school;
-        return showStep(env, id, tx, loaded, resolved.error);
-      }
-      if ("choices" in resolved) {
-        tx.stage = "school";
-        tx.choices = resolved.choices;
-        delete tx.school;
+    let school = tx.choices?.find((c) => c.url === picked);
+    if (!school) {
+      const query = String(form.get("school") ?? "").trim();
+      // A choice from an earlier search, sent again: show this one
+      if (!query) return render(env, id, tx);
+      const found = await resolveSchool(query);
+      delete tx.choices;
+      if ("error" in found) return showStep(env, id, tx, loaded, found.error);
+      if ("choices" in found) {
+        tx.choices = found.choices;
         return showStep(env, id, tx, loaded);
       }
-      tx.school = resolved.school;
+      school = found.school;
     }
-    if (!tx.school) return render(env, id, tx, "Pick your school's Wilma.");
-    if (!username || !password) return render(env, id, tx, "Enter your Wilma username and password.");
-    // A one-time link renews the saved login; another account needs the PIN
-    const saved = tx.kind === "signin" ? await vault.loginInfo() : null;
-    if (saved && (saved.baseUrl !== tx.school.url || foldName(saved.username) !== foldName(username))) {
-      return render(
-        env,
-        id,
-        tx,
-        `This server is connected to ${saved.label ?? saved.baseUrl} as ${saved.username}. To use another Wilma account, ${
-          env.LOCAL
-            ? "forget this login in Settings, then ask in your chat for a new sign-in link."
-            : `connect again from your chat app and tick "Log in to Wilma again" under the PIN.`
-        }`,
-      );
+    delete tx.choices;
+    tx.school = school;
+    tx.stage = "wilma";
+    return showStep(env, id, tx, loaded);
+  }
+
+  if (tx.stage === "wilma") {
+    const username = tx.renews ? (tx.username ?? "") : String(form.get("username") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    tx.username = username;
+    if (!username || !password) return render(env, id, tx, "Type both your username and password.");
+    // A one-time link renews the saved login; another account needs the PIN, in Settings
+    const saved = tx.linkNonce ? await vault.loginInfo() : null;
+    if (saved && (saved.baseUrl !== tx.school!.url || foldName(saved.username) !== foldName(username))) {
+      return render(env, id, tx, `This server already uses ${saved.username}'s Wilma. You can change that in Settings.`);
     }
     // Wilma gets the saved spelling, not a look-alike that folds to it
     if (saved) tx.username = saved.username;
-    delete tx.choices;
-    tx.stage = "wilma";
     return attemptLogin(env, id, tx, loaded, password);
   }
 
@@ -201,9 +211,9 @@ async function signInStep(
   const key = String(form.get("setup_key") ?? "").trim();
   const typed = String(form.get("code") ?? "").replace(/\s/g, "");
   if (key && !decodeSetupKey(key)) {
-    return render(env, id, tx, "That setup key isn't valid. It's the letters and digits shown when you set up the authenticator app (not the 6-digit code).");
+    return render(env, id, tx, "That isn't a setup key. It's many letters and digits, not the 6 digits.");
   }
-  if (!key && !/^\d{6}$/.test(typed)) return render(env, id, tx, "Enter the 6-digit code from your authenticator app.");
+  if (!key && !/^\d{6}$/.test(typed)) return render(env, id, tx, "Type the 6 digits from your authenticator app.");
   return attemptLogin(env, id, tx, loaded, tx.password ?? "", key || undefined, typed);
 }
 
@@ -226,15 +236,14 @@ async function attemptLogin(
         id,
         tx,
         loaded,
-        `Too many Wilma logins from this server lately. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.`,
+        { elsewhere: `Too many tries. Try again in ${Math.ceil(turn.retryAfterMs / 60_000)} minutes.` },
       );
     }
     // Refused, not ended: a login made before this one may still finish the
     // sign-in. A link's count outlasts the link, so there's no sixth try.
     return errorPage(
-      tx.kind === "signin"
-        ? "Too many attempts. Go back to your chat and ask again: you get a new sign-in link if you still need one."
-        : "Too many attempts. Go back to your chat app and connect again.",
+      "Too many tries",
+      tx.kind === "signin" ? "Go back to your chat and ask again: you get a new link." : "Go back to your assistant and connect again.",
       429,
     );
   }
@@ -279,22 +288,22 @@ async function attemptLogin(
   return finish(env, id, tx, true);
 }
 
-function loginError(err: unknown, inMfa: boolean, withKey: boolean): string {
+function loginError(err: unknown, inMfa: boolean, withKey: boolean): Problem {
   const away = outsideFinland(err);
-  if (away) return away.message;
+  if (away) return { elsewhere: `This school's Wilma doesn't answer your server right now. Try again in a few minutes. (${away.colo})` };
   if (err instanceof LoginBlockedError) {
-    return `${err.message}. This Wilma refused the server's network before your password was sent.`;
+    return { elsewhere: "This school's Wilma doesn't let your server in. Your password wasn't sent." };
   }
   if (err instanceof AuthenticationError) {
     if (inMfa) {
       return withKey
-        ? "Wilma didn't accept the code made from that setup key. Check the key, or enter a code instead."
-        : "Wilma didn't accept that code. Wait for the next one in your authenticator app and try again.";
+        ? "That setup key didn't work. Check it, or type the 6 digits instead."
+        : "That code didn't work. Wait for the next one and try again.";
     }
-    return "Wilma didn't accept that username and password.";
+    return "Wilma didn't accept that. Check your username and password.";
   }
-  if (err instanceof APIError) return err.message;
-  return `Couldn't reach Wilma: ${err instanceof Error ? err.message : String(err)}`;
+  if (err instanceof APIError) return { elsewhere: `Wilma gave an unexpected answer. Try again in a few minutes. (${err.message})` };
+  return { elsewhere: `Wilma can't be reached. Try again in a few minutes. (${err instanceof Error ? err.message : String(err)})` };
 }
 
 type Resolved =
@@ -315,10 +324,10 @@ async function resolveSchool(query: string): Promise<Resolved> {
     try {
       host = new URL(/^https?:\/\//i.test(query) ? query : `https://${query}`).hostname.toLowerCase();
     } catch {
-      return { error: "That isn't a Wilma address." };
+      return { error: "That isn't a Wilma address. Type your city or school." };
     }
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.inschool\.fi$/.test(host)) {
-      return { error: "That isn't a Wilma address. Wilma addresses end in .inschool.fi." };
+      return { error: "That isn't a Wilma address: they end in .inschool.fi. Or type your city or school." };
     }
     const url = normalizeTenantUrl(`https://${host}`);
     return { school: { url, name: findTenant(url)?.name ?? url } };
@@ -329,7 +338,7 @@ async function resolveSchool(query: string): Promise<Resolved> {
   } catch {
     const found = await searchTenants(query, 8);
     if (!found.length) {
-      return { error: `No Wilma found for "${query}". Many schools use their city's Wilma: try the city or municipality the school is in.` };
+      return { error: `No Wilma found for “${query.slice(0, 40)}”. Try the city the school is in.` };
     }
     return { choices: found.map((t) => ({ url: t.url, name: t.name })) };
   }
@@ -341,12 +350,9 @@ async function finish(env: Env, id: string, tx: SignInTransaction, claimed = fal
   // Two requests can reach the end together (a double click): the one that
   // removed the sign-in finishes it, so an app is connected once
   if (!claimed && !(await vaultOf(env).deleteSignIn(id))) {
-    return page({
-      title: "Already done",
-      body: `<h1>Already done</h1><p>This sign-in finished in another tab or with an earlier click. Go back to your chat app, and connect again if it isn't connected.</p>`,
-      status: 400,
-      headers: { "Set-Cookie": clear },
-    });
+    const res = endedPage(tx, 400);
+    res.headers.append("Set-Cookie", clear);
+    return res;
   }
   if (tx.kind === "authorize") {
     const request = tx.authRequest!;
@@ -357,106 +363,123 @@ async function finish(env: Env, id: string, tx: SignInTransaction, claimed = fal
       scope: request.scope,
       props: { person: "owner" },
     });
+    const back = escapeHtml(backTo(tx));
     return page({
-      title: "Connected",
-      body: `<h1>Connected</h1><p>Going back to ${escapeHtml(tx.client?.host ?? "your chat app")}…</p><p><a href="${escapeHtml(redirectTo)}">Continue</a> if nothing happens.</p>`,
+      above: TICK,
+      title: "Done",
+      body: `<p>Going back to ${back}…</p><div class="end"><a class="go" href="${escapeHtml(redirectTo)}">Go to ${back}</a></div>`,
       refresh: redirectTo,
       headers: { "Set-Cookie": clear },
     });
   }
   return page({
-    title: "Logged in",
-    body: `<h1>Logged in to Wilma</h1><p>Go back to your chat and ask again. You can close this page.</p>`,
+    above: TICK,
+    title: "Done, you're logged in",
+    body: tx.linkNonce
+      ? `<p>Go back to your chat and ask again. For example:</p><p class="say">What do the kids have at school tomorrow?</p>`
+      : `<div class="end"><a class="go" href="/settings">Back to Settings</a></div>`,
     headers: { "Set-Cookie": clear },
   });
 }
 
-function render(env: Env, id: string, tx: SignInTransaction, error?: string): Response {
-  const err = error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : "";
-  const c = tx.kind === "authorize" ? tx.client : undefined;
-  const who = c
-    ? `<div class="who">${c.verified ? `<strong>${escapeHtml(c.name)}</strong>` : `An app calling itself <strong>${escapeHtml(c.name)}</strong> <span class="muted">(name not verified)</span>`} wants to read your Wilma through wilma-mcp-app. When you're done, you go back to <strong>${escapeHtml(c.host)}</strong>.</div>${
-        c.known
-          ? ""
-          : `<p class="error" role="alert">${escapeHtml(c.host)} isn't a chat app this server knows. Continue only if you're connecting an app there yourself: whoever runs it can read your children's Wilma.</p>`
-      }<p class="muted">Continue only if you started connecting from your own chat app just now. Someone else's chat app can send you this page too.</p>`
-    : "";
-  const hidden = `<input type="hidden" name="tx" value="${escapeHtml(id)}">`;
+/** Where the person came from, by a name they know. */
+function backTo(tx: SignInTransaction): string {
+  return tx.client?.assistant ?? (tx.client?.ownComputer ? "your app" : tx.client?.host) ?? "your assistant";
+}
+
+const SAFE = "It's kept locked on your own server, and goes only to your school's Wilma. The server needs it to log in for you.";
+
+function render(env: Env, id: string, tx: SignInTransaction, problem?: Problem): Response {
   const action = tx.kind === "authorize" ? "/authorize" : "/signin";
-  const wilmaFields = (withSchool: boolean) => `${
-    withSchool
-      ? `<label for="school">School's Wilma</label>
-<input id="school" name="school" list="wilmas" value="${escapeHtml(tx.school?.name ?? "")}" placeholder="Type a city or school, then pick" autocomplete="off" data-1p-ignore data-lpignore="true" required ${tx.school ? "" : "autofocus"}>
-<datalist id="wilmas">${tenantOptions()}</datalist>
-<p class="muted">Most city schools use their city's Wilma, e.g. Helsingin kaupunki for Helsinki.</p>`
-      : ""
-  }
-<label for="username">Wilma username</label>
-<input id="username" name="username" value="${escapeHtml(tx.username ?? "")}" autocomplete="username" required ${tx.school && !tx.username ? "autofocus" : ""}>
-<label for="password">Wilma password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required ${tx.username ? "autofocus" : ""}>
-<p class="muted">Kept encrypted on this server so it can log in again when Wilma ends the session. It goes only to your school's Wilma.</p>`;
-  let title: string;
-  let fields: string;
+  /** Its own form: a password manager may press a button by itself, which must be the main one */
+  const form = (fields: string) => `<form method="post" action="${action}"><input type="hidden" name="tx" value="${escapeHtml(id)}">${fields}</form>`;
+  const error = typeof problem === "object" ? problem.elsewhere : problem;
+  const show = (title: string, body: string) => page({ title, body, error, status: error ? 400 : 200 });
+  const wrong = typeof problem === "string";
+
   if (tx.stage === "pin") {
-    title = tx.kind === "authorize" ? "Connect to wilma-mcp-app" : "Log in to Wilma";
-    fields = `${tx.kind === "signin" ? `<p class="muted">First your PIN, then your Wilma password.</p>` : ""}<label for="pin">PIN</label>
-<input id="pin" name="pin" class="pin" type="password" ${tx.pinDigits ? `inputmode="numeric"` : ""} autocomplete="off" data-1p-ignore data-lpignore="true" required autofocus>
-<p class="muted">${pinHint(env)}</p>
-${tx.kind === "authorize" ? `<label class="muted"><input type="checkbox" name="relogin" value="yes" style="width:auto"> Log in to Wilma again (another account or a new password)</label>` : ""}
-<button type="submit">Continue</button>`;
-  } else if (tx.stage === "wilma") {
-    title = "Log in to Wilma";
-    fields = `${wilmaFields(true)}<button type="submit">Log in</button>`;
-  } else if (tx.stage === "school") {
-    title = "Which Wilma?";
-    const options = (tx.choices ?? [])
-      .map(
-        (s, i) =>
-          `<label style="font-weight:400"><input type="radio" name="choice" value="${escapeHtml(s.url)}" style="width:auto" ${i === 0 ? "checked" : ""}> ${escapeHtml(s.name)} <span class="muted">${escapeHtml(s.url.replace(/^https:\/\//, ""))}</span></label>`,
-      )
-      .join("");
-    fields = `<p>Several Wilmas match. Pick your school's:</p>${options}${wilmaFields(false)}<button type="submit">Log in</button>`;
-  } else {
-    title = "Two-step verification";
-    fields = `<p class="muted">Your Wilma account asks for a code from your authenticator app.</p>
-<label for="code">6-digit code</label>
-<input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" autofocus>
-<details><summary>Or save the setup key, so you're never asked again</summary>
-<p class="muted" style="margin-top:8px">When Wilma ends the session, this server has to log in again. With the authenticator setup key (the letters and digits shown when you added Wilma to your authenticator app) it makes the code itself. Without it, your chat app gives you a link like this one each time. The key is kept encrypted, like your password.</p>
-<label for="setup_key">Authenticator setup key</label>
-<input id="setup_key" name="setup_key" type="password" autocomplete="off" data-1p-ignore autocapitalize="characters" spellcheck="false">
-</details>
-<button type="submit">Verify</button>`;
+    const fields = `<div class="fields">${pinField({ digits: tx.pinDigits, wrong })}</div>`;
+    const forgot = error ? forgotPin(env) : "";
+    const c = tx.client;
+    if (!c) return show("Enter your PIN", `<p>Then you can log in to Wilma again.</p>${form(`${fields}<div class="end"><button class="go">Next</button>${forgot}</div>`)}`);
+    const sure = c.assistant !== undefined || c.ownComputer;
+    const itself = c.assistant ? "" : `It calls itself “${escapeHtml(c.name.slice(0, 60))}”. `;
+    return show(
+      `Let ${c.assistant ?? (c.ownComputer ? "an app on this computer" : c.host)} read your Wilma?`,
+      `<p>It can also send messages and report absences.</p>
+${sure ? `<p>${itself}Only if you just asked for this${c.assistant ? ` in ${c.assistant}` : ""}.</p>` : `<p class="warn">We don't know this app. ${itself}Go on only if you're setting it up yourself.</p>`}
+${form(`${fields}<div class="end"><button class="go">Allow</button>${forgot || `<a class="quiet" href="/no">No</a>`}</div>`)}`,
+    );
   }
-  return page({
-    title,
-    body: `<h1>${title}</h1>${who}${err}<form method="post" action="${action}">${hidden}${fields}</form>`,
-    status: error ? 400 : 200,
-  });
+
+  if (tx.stage === "school") {
+    if (tx.choices) {
+      return show(
+        "Which one is it?",
+        `${form(`<div class="fields">${tx.choices.map((s) => pick(s.name, s.url.replace(/^https:\/\//, ""), { name: "choice", value: s.url })).join("")}</div>`)}
+<div class="end">${form(`<button class="quiet" name="other" value="yes">None of these</button>`)}</div>`,
+      );
+    }
+    const school = field({ name: "school", label: "City or school", autocomplete: "off", wrong, attributes: `list="wilmas"` });
+    return show(
+      "Where is the school?",
+      form(`<div class="fields">${school}</div><datalist id="wilmas">${tenantOptions()}</datalist><div class="end"><button class="go">Next</button></div>`),
+    );
+  }
+
+  if (tx.stage === "wilma") {
+    const at = `<input type="hidden" name="at" value="${escapeHtml(tx.school!.url)}">`;
+    const password = field({ name: "password", label: "Wilma password", type: "password", autocomplete: "current-password", wrong });
+    if (tx.renews) {
+      return show(
+        "Log in to Wilma again",
+        `<p>${escapeHtml(tx.school!.name)}</p>
+${form(`${at}<div class="fields">${field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: "readonly" })}${password}</div>
+<div class="end"><button class="go">Log in</button>${ask("Is my password safe?", SAFE)}</div>`)}`,
+      );
+    }
+    const username = field({ name: "username", label: "Username", autocomplete: "username", value: tx.username, attributes: `autocapitalize="none" spellcheck="false"` });
+    return show(
+      "Log in to Wilma",
+      `<p>${escapeHtml(tx.school!.name)}</p>
+${form(`${at}<div class="fields">${username}${password}</div><div class="end"><button class="go">Log in</button>${ask("Is my password safe?", SAFE)}</div>`)}
+${form(`<button class="quiet" name="other" value="yes">Another school</button>`)}`,
+    );
+  }
+
+  return show(
+    "Enter the code from your phone",
+    `<p>Your authenticator app shows it.</p>
+${form(`<div class="fields">${field({ name: "code", label: "6 digits", autocomplete: "one-time-code", wrong, optional: true, attributes: `inputmode="numeric"` })}</div>
+<div class="end"><button class="go">Next</button>${ask(
+      "Don't want to be asked again?",
+      "Type the setup key instead: the letters and digits you got when you added Wilma to your authenticator app. Your server then makes the codes itself, and keeps the key locked like your password.",
+      field({ name: "setup_key", label: "Setup key", autocomplete: "off", optional: true, attributes: `autocapitalize="characters" spellcheck="false"` }),
+    )}</div>`)}`,
+  );
 }
 
-/** Under every PIN field: which PIN it is. */
-export function pinHint(env: Env): string {
-  return env.LOCAL
-    ? `The PIN you chose for wilma-mcp-app on this computer. Forgot it? Run <code>${escapeHtml(env.LOCAL.reset)}</code> in a terminal, then log in to Wilma again.`
-    : "The PIN you set for this wilma-mcp-app (OWNER_PIN in Cloudflare).";
+/** Shown after a wrong PIN. */
+export function forgotPin(env: Env): string {
+  return ask(
+    "Forgot your PIN?",
+    env.LOCAL
+      ? `Run <b>${escapeHtml(env.LOCAL.reset)}</b> in a terminal. Then log in to Wilma again and choose a new PIN.`
+      : `In <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">Cloudflare</a>, open this Worker, then <b>Settings</b> and <b>Variables and Secrets</b>. Change <b>OWNER_PIN</b>. Your assistants stay connected.`,
+  );
 }
 
-export function pinError(env: Env, check: Exclude<PinResult, { ok: true }>): string {
+export function pinError(check: Exclude<PinResult, { ok: true }>): string {
   const minutes = "retryAfterMs" in check ? Math.ceil(check.retryAfterMs / 60_000) : 0;
   switch (check.reason) {
     case "unset":
-      return `This server's PIN (OWNER_PIN) isn't set, or is shorter than ${LIMITS.minPinLength} characters. Set it in the Cloudflare dashboard, then try again.`;
+      return "This server has no PIN yet, or a too short one. Its start page says how to set it.";
     case "locked":
       return `Too many wrong tries. Try again in ${minutes} minutes.`;
     case "locked-for-all":
-      if (env.LOCAL) {
-        return `Too many wrong PINs, so this server refuses every PIN for ${Math.ceil(minutes / 60)} hours. Your assistants keep working. Running "${env.LOCAL.reset}" in a terminal ends this now, and deletes the saved Wilma login.`;
-      }
-      return `Too many wrong PINs from many networks, so this server refuses every PIN for ${Math.ceil(minutes / 60)} hours. Apps already connected keep working. Changing OWNER_PIN in the Cloudflare dashboard ends this now.`;
+      return `Too many wrong tries. This server takes no PIN for ${Math.ceil(minutes / 60)} hours, or until you change it. Your assistants keep working.`;
     default:
-      return "That PIN isn't right.";
+      return "That PIN isn't right. Try again.";
   }
 }
 
@@ -465,31 +488,25 @@ function foldName(name: string): string {
   return name.normalize("NFKC").toLowerCase();
 }
 
-export function errorPage(message: string, status: number): Response {
-  return page({ title: "Can't continue", body: `<h1>Can't continue</h1><p>${escapeHtml(message)}</p>`, status });
+export function errorPage(title: string, whatToDo: string, status: number): Response {
+  return page({ title, body: `<p>${escapeHtml(whatToDo)}</p>`, status });
 }
 
 /** The sign-in is gone. After a double click the browser shows this, not the first click's page: say how to go on. */
-function endedPage(tx: SignInTransaction): Response {
-  const next =
-    tx.kind === "signin"
-      ? "Go back to your chat and ask again."
-      : "Go back to your chat app, and connect again if it isn't connected.";
+function endedPage(tx: SignInTransaction, status = 409): Response {
   return errorPage(
-    `This sign-in already ended: an earlier click or another tab finished it, or the login was deleted in Settings. ${next}`,
-    409,
+    "This is already finished",
+    tx.kind === "signin" ? "Go back to your chat and ask again." : "Go back to your assistant, and connect again if it isn't connected.",
+    status,
   );
 }
 
 function linkUsedPage(): Response {
-  return errorPage("This sign-in link has expired or was already used. Ask again in your chat for a new one.", 410);
+  return errorPage("This link doesn't work any more", "Links work once, for 15 minutes. Ask in your chat for a new one.", 410);
 }
 
 function tooManyPage(retryAfterMs: number): Response {
-  return errorPage(
-    `Too many sign-ins started from your network. Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`,
-    429,
-  );
+  return errorPage("Too many tries", `Try again in ${Math.ceil(retryAfterMs / 60_000)} minutes.`, 429);
 }
 
 /**

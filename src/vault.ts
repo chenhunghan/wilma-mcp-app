@@ -50,23 +50,27 @@ export interface SignInTransaction {
   kind: "authorize" | "signin";
   authRequest?: AuthRequest;
   /**
-   * authorize: who's asking, shown on every step. `verified`: the name is a
-   * CIMD domain; `known`: the redirect goes to a chat app we know.
+   * authorize: who's asking. `assistant`: the one that people go back to, when
+   * we know the address; `name`: what the app calls itself, or its verified domain.
    */
-  client?: { name: string; verified: boolean; host: string; known: boolean };
+  client?: { name: string; host: string; assistant?: string; ownComputer: boolean };
   /** stage "pin": the PIN is digits only, so phones show a number pad */
   pinDigits?: boolean;
   /** SHA-256 of the cookie that binds the sign-in to one browser */
   browser: string;
-  stage: "pin" | "wilma" | "school" | "mfa";
+  /** The PIN, which school, its Wilma's username and password, the two-step code */
+  stage: "pin" | "school" | "wilma" | "mfa";
+  /** From stage "wilma" on */
   school?: { url: string; name: string };
-  /** stage "school": the Wilmas the search matched */
+  /** stage "school": the Wilmas the search matched, to pick from */
   choices?: { url: string; name: string }[];
   username?: string;
   /** stage "mfa": the password Wilma accepted, until the code is checked */
   password?: string;
-  /** signin: the one-time link's nonce, used up when the sign-in succeeds */
+  /** signin: the one-time link's nonce, used up when the sign-in succeeds. Without one, it was started in Settings. */
   linkNonce?: string;
+  /** signin: logs in again to the saved account, so only the password is asked */
+  renews?: boolean;
 }
 
 export const LIMITS = {

@@ -4,20 +4,10 @@
  * src/local uses may import this.
  */
 import { AuthorizationError, type AuthRequest } from "@cloudflare/workers-oauth-provider";
+import { assistantAt, trustedRedirect } from "./assistants.js";
 import { pinIsDigits, type Env } from "./env.js";
+import { page } from "./html.js";
 import { continueSignIn, errorPage, limitStarts, startSignIn } from "./signin.js";
-
-/**
- * Where chat apps send people back to, whole: a host alone would also cover
- * other callbacks there that anyone can set up (a custom GPT's, for one).
- * Anything else gets a warning.
- */
-const KNOWN_REDIRECTS = [
-  "https://claude.ai/api/mcp/auth_callback",
-  "https://claude.com/api/mcp/auth_callback",
-  "https://chatgpt.com/connector_platform_oauth_redirect",
-  "https://agent.meta.ai/api/hatch/oauth/callback",
-];
 
 export async function handleAuthorize(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") return continueSignIn(request, env);
@@ -33,7 +23,7 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
     if (err instanceof AuthorizationError && err.redirectTo && trustedRedirect(err.redirectUri ?? "")) {
       return Response.redirect(err.redirectTo, 302);
     }
-    return errorPage("This connection request isn't valid. Start again from your chat app.", 400);
+    return errorPage("Something is missing", "Go back to your assistant and connect again.", 400);
   }
   const consent = await env.OAUTH_PROVIDER.describeConsent(authRequest);
   return startSignIn(env, {
@@ -42,27 +32,16 @@ export async function handleAuthorize(request: Request, env: Env): Promise<Respo
     client: {
       // A registered client's name is whatever it said: only a CIMD domain is verified
       name: consent.clientDomain ?? consent.clientName,
-      verified: consent.clientDomain !== undefined,
       host: consent.redirectHost,
-      known: !consent.redirectIsLoopback && KNOWN_REDIRECTS.includes(authRequest.redirectUri),
+      assistant: assistantAt(authRequest.redirectUri),
+      ownComputer: consent.redirectIsLoopback,
     },
     stage: "pin",
     pinDigits: pinIsDigits(env),
   });
 }
 
-/**
- * A registered address that errors may go back to: a chat app's callback we
- * know, whole, as on the consent page, or a loopback address (an app on the
- * user's own computer), as the OAuth library counts them.
- */
-export function trustedRedirect(redirectUri: string): boolean {
-  if (KNOWN_REDIRECTS.includes(redirectUri)) return true;
-  let u: URL;
-  try {
-    u = new URL(redirectUri);
-  } catch {
-    return false;
-  }
-  return /^https?:$/.test(u.protocol) && /^(localhost|127(\.\d+){3}|\[::1\])$/.test(u.hostname);
+/** "No" on the connect page: a link, so it changes nothing. The sign-in runs out by itself, and needs the PIN. */
+export function declined(): Response {
+  return page({ title: "OK, nothing was connected", body: `<p>You can close this page.</p>` });
 }
