@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.5.1...wilma-mcp-app-v0.6.0) (2026-12-23)
+
+
+### Features
+
+* show at once that a pressed button's answer is on its way ([#27](https://github.com/chenhunghan/wilma-mcp-app/issues/27)) ([f389b42](https://github.com/chenhunghan/wilma-mcp-app/commit/f389b4208f316064aac79144385266fab05002d2))
+
+
+### Bug Fixes
+
+* answer at once when an assistant is disconnected ([#29](https://github.com/chenhunghan/wilma-mcp-app/issues/29)) ([481927a](https://github.com/chenhunghan/wilma-mcp-app/commit/481927a5200153de05aef8c01377880eb9df7a9d))
+* tell Muse that the token address is also for refreshing access ([f389b42](https://github.com/chenhunghan/wilma-mcp-app/commit/f389b4208f316064aac79144385266fab05002d2))
+
 ## [0.5.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.5.0...wilma-mcp-app-v0.5.1) (2026-12-23)
 
 
