@@ -9,6 +9,7 @@ export default defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
+    globalSetup: "test/support/build-local.ts",
     // The provider's own import of cloudflare:workers must go through the alias too
     server: { deps: { inline: [/workers-oauth-provider/] } },
   },
