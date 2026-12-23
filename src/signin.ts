@@ -100,11 +100,13 @@ export async function continueSignIn(request: Request, env: Env): Promise<Respon
   if (refused || !tx || !secret) {
     // Which check failed and how many sign-in cookies came, never their values: visible in `wrangler tail`
     console.log(`sign-in refused: ${refused}; sign-in cookies sent: ${countCookies(request, env, COOKIE)}`);
+    // Not connecting an app: Settings can start it again, whether it came from there or from a link in the chat
+    const settings = new URL(request.url).pathname === "/signin";
     return page({
       title: "This page is too old",
       status: 400,
-      body: `<p>Go back to your assistant and start again.</p>
-<div class="end">${ask("Why?", `A page like this works for 15 minutes, in the browser where it was opened. (${refused ?? "no-sign-in"})`)}</div>`,
+      body: `<p>${settings ? "You can log in again in Settings." : "Go back to your assistant and start again."}</p>
+<div class="end">${settings ? `<a class="go" href="/settings?show=login">Open Settings</a>` : ""}${ask("Why?", `A page like this works for 15 minutes, in the browser where it was opened. (${refused ?? "no-sign-in"})`)}</div>`,
     });
   }
   const res = await signInStep(request, env, form, id, tx);

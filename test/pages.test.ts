@@ -128,7 +128,9 @@ describe("every page", () => {
     expect(field(wrongCode, "code")).toContain("aria-invalid=");
     expect(field(wrongCode, "setup_key")).not.toContain("aria-invalid=");
     expect(await see(send({ code: "123456", setup_key: "" }), "5 Done")).toContain("<h1>Done</h1>");
-    expect(await see(send({ code: "123456", setup_key: "" }), "Too late: old page")).toContain("<h1>This page is too old</h1>");
+    const old = await see(send({ code: "123456", setup_key: "" }), "Too late: old page");
+    expect(old).toContain("<h1>This page is too old</h1>");
+    expect(old).toContain("Go back to your assistant");
   });
 
   it("connect with the authenticator's setup key", async () => {
@@ -271,6 +273,9 @@ describe("every page", () => {
     expect(await vault.loadLogin()).toMatchObject({ baseUrl: "https://espoo.inschool.fi", username: "matti" });
     // A link from the chat can't switch accounts: start again in Settings
     expect(await see(twice, "Clicked twice")).toContain('href="/settings?show=login"');
+    const old = await see(send(other), "Too late: old page");
+    expect(old).toContain("<h1>This page is too old</h1>");
+    expect(old).toContain('href="/settings?show=login"');
     const tries = await browse(async (r, e) => (r.method === "POST" ? handleSignInLink(r, e) : post({ action: "login" }, cookie)), env, "/signin");
     vi.mocked(tryLogin).mockImplementation(wrongLogin);
     let last!: Response;
