@@ -16,13 +16,17 @@ test("the start page: pick an assistant, copy the address, go on to its steps", 
   await expectAccessible(page);
 });
 
-test("Copy goes on even when the browser doesn't allow copying", async ({ page, worker }) => {
+test("where the browser doesn't allow copying, the address is selected to copy by hand, and the next press goes on", async ({ page, worker }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("no")) } });
   });
   await page.goto(new URL("/?for=chatgpt", worker).href);
-  await expect(page.getByText(new URL("/mcp", worker).href)).toBeVisible();
   await page.getByRole("link", { name: "Copy" }).click();
+  const goOn = page.getByRole("link", { name: "I copied it" });
+  await expect(goOn).toBeVisible();
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe(new URL("/mcp", worker).href);
+  await expectAccessible(page);
+  await goOn.click();
   await expect(page.getByRole("heading", { name: "Add it in ChatGPT" })).toBeVisible();
 });
 

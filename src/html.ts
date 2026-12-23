@@ -65,11 +65,11 @@ details.quiet p { margin: 0 0 10px; text-align: left; font-size: 1rem; }
 `;
 
 /**
- * Buttons with `data-copy` copy that text, then go to their link if they have
- * one. One script for every page, allowed by its hash. If the browser doesn't
- * allow copying, the text on the page can be selected instead.
+ * Links with `data-copy` copy that text, then go on. One script for every page,
+ * allowed by its hash. Where a browser refuses to copy, or can't (some apps'
+ * own), it selects the text to copy by hand, and the next press goes on.
  */
-const COPY_SCRIPT = `document.querySelectorAll("[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");b.addEventListener("click",function(e){e.preventDefault();var go=function(){if(b.href)location.href=b.href;else b.textContent="Copied"};navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function(){b.textContent="Copied";setTimeout(go,b.href?500:0)},go)})})`;
+const COPY_SCRIPT = `document.querySelectorAll("a[data-copy]").forEach(function(b){b.setAttribute("aria-live","polite");b.addEventListener("click",function(e){if(b.dataset.byHand)return;e.preventDefault();new Promise(function(done){done(navigator.clipboard.writeText(b.dataset.copy))}).then(function(){b.textContent="Copied";setTimeout(function(){location.href=b.href},500)},function(){b.dataset.byHand="1";b.textContent="I copied it";getSelection().selectAllChildren(document.querySelector(".say"))})})})`;
 let copyHash: Promise<string> | undefined;
 
 /** The `script` option for pages with copy buttons. */
