@@ -27,8 +27,9 @@ Muse's connector fields. Copy each address exactly; each one is different:
 Other addresses:
 
 - MCP endpoint and resource: `https://<host>/mcp`
-- Token: `https://<host>/token`, only for exchanging the code after sign-in.
-  Registration sent here fails with "Missing required parameters".
+- Token: `https://<host>/token`, for exchanging the code after sign-in and
+  for refreshing access later, never for registering: that fails with
+  "Missing required parameters".
 - Provider slug: `wilma` (`custom.wilma`)
 - Auth: OAuth 2.0 authorization code + PKCE, dynamic client registration
 - Token endpoint auth method: `none` (no client secret)

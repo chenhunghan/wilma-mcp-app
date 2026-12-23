@@ -114,7 +114,8 @@ describe("every page", () => {
     expect(await see(send({ school: "zzzzzz" }), "2 School, not found")).toContain("No Wilma found");
     await see(send({ school: "lukio" }), "2 School, several found", 60);
     await see(send({ other: "yes" }), "2 School");
-    await see(send({ school: "Helsingin kaupunki" }), "3 Log in");
+    const LOGS_IN = `data-busy="Logging in…"`;
+    expect(await see(send({ school: "Helsingin kaupunki" }), "3 Log in")).toContain(LOGS_IN);
     vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
     const wrong = await see(send({ ...login, password: "typo" }), "3 Log in, wrong");
     expect(wrong).toContain('value="anna.virtanen"');
@@ -122,7 +123,7 @@ describe("every page", () => {
     vi.mocked(tryLogin).mockRejectedValueOnce(new LoginBlockedError(403));
     expect(await see(send(login), "3 Log in, refused")).not.toContain("aria-invalid=");
     vi.mocked(tryLogin).mockResolvedValueOnce({ status: "code_needed" } as never);
-    await see(send(login), "4 Code");
+    expect(await see(send(login), "4 Code")).toContain(LOGS_IN);
     vi.mocked(tryLogin).mockImplementationOnce(wrongLogin);
     const wrongCode = await see(send({ code: "123456", setup_key: "" }), "4 Code, wrong");
     expect(field(wrongCode, "code")).toContain("aria-invalid=");
@@ -196,7 +197,9 @@ describe("every page", () => {
     const again = await link();
     const { first, send } = await browse(handleSignInLink, env, path(again));
     await see(first, "1 PIN");
-    expect(await see(send({ pin: PIN }), "2 Password")).toContain("readonly");
+    const password = await see(send({ pin: PIN }), "2 Password");
+    expect(password).toContain("readonly");
+    expect(password).toContain(`data-busy="Logging in…"`);
     expect(await see(send(login), "3 Done")).toContain("<h1>Done, you&#39;re logged in</h1>");
     await see(handleSignInLink(new Request(again), env), "Used link");
     // A login was saved after this link was opened: another account needs the PIN, in Settings
@@ -230,14 +233,14 @@ describe("every page", () => {
     expect(await see(post({ action: "disconnect", grant: "g1" }), "Assistants: disconnected")).toContain("Claude is disconnected");
     await post({ action: "disconnect", grant: "g2" });
     await see(open("?show=assistants"), "Assistants: none");
-    await see(open("?show=login"), "Wilma login");
+    expect(await see(open("?show=login"), "Wilma login")).toContain(`value="logout" data-busy="Logging out…"`);
     vi.mocked(logout).mockRejectedValueOnce(new Error("Wilma is down"));
     const failed = await post({ action: "logout" });
     expect(failed.status).toBe(400);
     expect(await see(failed, "Wilma login: couldn't log out")).toContain("Log out for now");
     await see(post({ action: "logout" }), "Wilma login: logged out");
     await see(post({ action: "login" }), "Wilma login: again");
-    await see(open("?show=delete"), "Wilma login: delete");
+    expect(await see(open("?show=delete"), "Wilma login: delete")).toContain(`data-busy="Deleting…"`);
     await see(post({ action: "forget" }), "Wilma login: deleted");
     expect(await see(open("?show=login"), "Wilma login: none")).not.toContain("Delete it");
     expect(await see(open(""), "2 List, no login")).toContain("Not logged in");

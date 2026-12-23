@@ -28,7 +28,7 @@ export async function startLocal(answer: (request: Request) => Promise<Response>
     FAKE_INTERNET: internet.origin,
     NODE_OPTIONS: `--import ${pathToFileURL(join(ROOT, "test/support/no-internet.mjs"))}`,
   };
-  const client = new Client({ name: "e2e", version: "1" });
+  const client = new Client({ name: "e2e", version: "1" }, { versionNegotiation: { mode: "auto" } });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [COMMAND], env, stderr: "inherit" }));
   const { content } = await client.callTool({ name: "wilma_account", arguments: {} });
   const { settingsPage } = JSON.parse((content as { text: string }[])[0].text) as { settingsPage: string };
