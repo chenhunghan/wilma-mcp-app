@@ -180,6 +180,8 @@ describe("the command on the owner's own computer", () => {
     const kept = `Your PIN and Wilma login may still be on this computer, in ${dir}. `;
     expect(await Promise.all([run([]), run(["setup"]), run(["reset"])])).toEqual([hangs, hangs, { ...hangs, err: kept + hangs.err }]);
     process.kill(pid, "SIGCONT");
+    // It's busy at first: it still does the reset that nobody waits for, which takes longer than 500 ms on a slow disk
+    delete env["LOCAL_ANSWER_MS"];
     expect((await run(["reset"])).code).toBe(0);
   });
 
