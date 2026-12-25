@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { encryptionKey, type Env } from "../src/env.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
 import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
 
@@ -74,6 +75,29 @@ describe("Vault", () => {
     expect(loads).toBe(1);
     expect((await together()).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
     expect(loads).toBe(2);
+  });
+
+  it("gets the generated key for one request when the request that asked first has ended", async () => {
+    let asked = 0;
+    const keyring = { generatedKey: () => (++asked === 1 ? new Promise<string>(() => undefined) : Promise.resolve(KEY)) };
+    const env = { VAULT: { idFromName: (n: string) => n, get: () => keyring } } as unknown as Env;
+    // Its browser went away while the key loaded: on Cloudflare this never settles
+    void encryptionKey(env);
+    const soon = new Promise((resolve) => setTimeout(resolve, 50, "never came"));
+    expect(await Promise.race([encryptionKey(env), soon])).toBe(KEY);
+    expect(await encryptionKey(env)).toBe(KEY);
+    expect(asked, "then it's kept").toBe(2);
+  });
+
+  it("pauses tool logins for the login whose code got an unclear answer, not for a newer one", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    await vault.pauseToolLogins(1);
+    now += 60_000;
+    expect(await vault.claimToolLogin(1)).toEqual({ ok: false, reason: "login-paused", retryAfterMs: LIMITS.loginPauseMs - 60_000 });
+    expect(await vault.claimToolLogin(2)).toEqual({ ok: true });
+    now += LIMITS.loginPauseMs - 60_000;
+    expect(await vault.claimToolLogin(1)).toEqual({ ok: true });
   });
 
   it("remembers a rejected login until a new one is saved", async () => {
@@ -226,12 +250,20 @@ describe("Vault", () => {
     expect([...storage.raw.keys()].filter((k) => k.startsWith("rate:start:"))).toEqual(["rate:start:late"]);
   });
 
-  it("uses a sign-in link nonce once", async () => {
-    const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
+  it("uses a sign-in link once, and not after its 15 minutes", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    const save = async (nonce: string) => {
+      await vault.putSignIn("tx", { kind: "signin", browser: "b", stage: "wilma", linkNonce: nonce });
+      return vault.saveLoginFor("tx", login, "{}", false, nonce);
+    };
     const { nonce } = (await vault.issueLinkNonce())!;
     expect(await vault.peekLinkNonce(nonce)).toBe(true);
-    expect(await vault.consumeLinkNonce(nonce)).toBe(true);
-    expect(await vault.consumeLinkNonce(nonce)).toBe(false);
+    expect(await save(nonce)).toBe(true);
+    expect(await save(nonce)).toBe(false);
+    const late = (await vault.issueLinkNonce())!;
+    now += LIMITS.signInMs;
+    expect(await save(late.nonce)).toBe(false);
   });
 
   it("starts the PIN counters over when OWNER_PIN changes, and closes Settings", async () => {

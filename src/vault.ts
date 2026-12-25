@@ -109,6 +109,8 @@ export const LIMITS = {
    * tried by every call in flight (toolAccount says which take no turn)
    */
   toolLoginMs: 30_000,
+  /** No tool logs in for this long after Wilma's answer to a two-step code said neither yes nor no */
+  loginPauseMs: 10 * 60_000,
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
   revokedMs: 61 * 86_400_000,
 } as const;
@@ -127,7 +129,7 @@ export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 
 export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
 
-export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" };
+export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" } | { ok: false; reason: "login-paused"; retryAfterMs: number };
 
 /** `step`: which 30 seconds the code is of, counted from 1970 as authenticators do */
 export type CodeResult = { ok: true; step: number } | { ok: false; step: number; retryAfterMs: number };
@@ -356,13 +358,15 @@ export class Vault {
 
   /**
    * A tool call's turn to log in to Wilma with the saved login (`version`):
-   * one at a time, and none once Wilma has refused it. The sign-in pages have
-   * their own limits (reserveWilmaLogin).
+   * one at a time, none during a pause, and none once Wilma has refused it. The
+   * sign-in pages have their own limits (reserveWilmaLogin).
    */
   claimToolLogin(version: number): Promise<ToolLoginResult> {
     return this.serial(async () => {
       if ((await this.storage.get<number>("login-rejected")) === version) return { ok: false, reason: "login-rejected" };
       const now = this.now();
+      const pause = await this.storage.get<{ version: number; until: number }>("login-pause");
+      if (pause?.version === version && pause.until > now) return { ok: false, reason: "login-paused", retryAfterMs: pause.until - now };
       // One turn per saved login: a newer login's turn mustn't free an older one's
       const key = `tool-login:${version}`;
       const held = await this.storage.get<{ exp: number }>(key);
@@ -395,6 +399,14 @@ export class Vault {
   /** A login is saved but loadLogin can't open it: the encryption key changed. */
   async loginUnreadable(): Promise<boolean> {
     return !!(await this.storage.get<string>("login")) && !(await this.loadLogin());
+  }
+
+  /**
+   * Wilma's answer to this saved login's two-step code was unclear: the login is
+   * kept, but not tried again at every call.
+   */
+  async pauseToolLogins(version: number): Promise<void> {
+    await this.storage.put("login-pause", { version, until: this.now() + LIMITS.loginPauseMs });
   }
 
   /**
@@ -433,20 +445,24 @@ export class Vault {
   }
 
   /**
-   * A sign-in's login: finishes the sign-in (deletes it) and saves, in one
-   * turn. False, saving nothing, when the sign-in is gone: another request
-   * finished it, or Forget deleted it while Wilma answered.
+   * A sign-in's login: uses up its one-time link, if it has one, finishes the
+   * sign-in (deletes it) and saves, in one turn. False, saving nothing, when the
+   * link or the sign-in is gone: another request finished it, or another login
+   * or Forget deleted it while Wilma answered.
    */
-  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<boolean> {
+  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean, linkNonce?: string): Promise<boolean> {
     return this.serial(async () => {
+      if (linkNonce && !(await this.peekLinkNonce(linkNonce))) return false;
       if (!(await this.storage.delete(`tx:${signIn}`))) return false;
       await this.saveLoginNow(login, session, twoStep);
       return true;
     });
   }
 
+  /** Unused sign-in links end too: one opened before there was a login would go on without the PIN. */
   private async saveLoginNow(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean): Promise<void> {
     const sealed = await this.sealer.seal("login", { ...login, savedAt: this.now() } satisfies WilmaLogin);
+    await this.deleteAll("link:");
     await this.storage.put("login", sealed);
     await this.storage.put("two-step", twoStep);
     await this.storage.put("login-version", ((await this.storage.get<number>("login-version")) ?? 0) + 1);
@@ -473,10 +489,13 @@ export class Vault {
     return this.serial(async () => {
       await this.clearLoginNow();
       await this.storage.delete("login-rejected");
-      for (const prefix of ["tx:", "link:"]) {
-        for (const key of (await this.storage.list({ prefix })).keys()) await this.storage.delete(key);
-      }
+      await this.deleteAll("tx:");
+      await this.deleteAll("link:");
     });
+  }
+
+  private async deleteAll(prefix: string): Promise<void> {
+    for (const key of (await this.storage.list({ prefix })).keys()) await this.storage.delete(key);
   }
 
   /** Changes whenever the login is saved or cleared: clients made from an older one are dropped. */
@@ -571,16 +590,6 @@ export class Vault {
   async peekLinkNonce(nonce: string): Promise<boolean> {
     const rec = await this.storage.get<{ exp: number }>(`link:${nonce}`);
     return !!rec && rec.exp > this.now();
-  }
-
-  /** True once per unexpired nonce, also for calls that arrive together. */
-  consumeLinkNonce(nonce: string): Promise<boolean> {
-    return this.serial(async () => {
-      const rec = await this.storage.get<{ exp: number }>(`link:${nonce}`);
-      if (!rec) return false;
-      await this.storage.delete(`link:${nonce}`);
-      return rec.exp > this.now();
-    });
   }
 
   // ── Expiring sealed records ───────────────────────

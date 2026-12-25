@@ -2,9 +2,8 @@
 // in serial()) and a login to another account, against requests that loaded
 // their state before it ran. The owner's first login is account A's. Sign-in
 // "a" is on /authorize, "s" on /signin with a link, both to account B
-// (src/signin.ts attemptLogin): load, Wilma login, consumeLinkNonce (signin
-// only), then saveLoginFor, which deletes the sign-in and saves in one turn or
-// stops. Tool call "t" (src/wilma.ts withAccess) reads the login, then goes on
+// (src/signin.ts attemptLogin): load, Wilma login, then saveLoginFor, which in
+// one turn uses up the link ("s" only), deletes the sign-in and saves, or stops. Tool call "t" (src/wilma.ts withAccess) reads the login, then goes on
 // with the saved session (loadSession) or logs in and saves its own
 // (saveSession). Logout "o" reads the login, ends that session in Wilma, then
 // removes it (removeSession). Those three work only while the saved login is
@@ -18,26 +17,20 @@ const BROKEN_REMOVES_ANYONES = false;       // removeSession removes the session
 type Id = "a" | "s";
 type Account = "" | "A" | "B";
 let tx = { a: true, s: true }; let link = true; let login: Account = ""; let session: Account = ""; let forgot = false;
-let pc = { a: 0, s: 0 }; // 0 opened, 1 loaded, 2 logged in at Wilma, 3 link used up, 4 saved, 5 finished, 9 stopped
+let pc = { a: 0, s: 0 }; // 0 opened, 1 loaded, 2 logged in at Wilma, 4 saved, 5 finished, 9 stopped
 let tool = 0; let toolAs: Account = ""; let out = 0; let outOf: Account = "";
 let savedAfterForget = false; let sessionAfterForget = false; let alreadyDoneAfterSave = false;
 let actedAsAnother = false; let removedAnothers = false;
-export const ownerSavesLogin = () => { if (login !== "" || forgot) return; login = "A"; session = "A"; };
+export const ownerSavesLogin = () => { if (login !== "" || forgot) return; login = "A"; session = "A"; link = false; };
 export const load = (k: Id) => { if (pc[k] !== 0 || !tx[k]) return; pc = { ...pc, [k]: 1 }; };
 export const wilmaLogin = (k: Id) => { if (pc[k] !== 1) return; pc = { ...pc, [k]: 2 }; };
-export const useUpLink = (k: Id) => {
-  if (pc[k] !== 2) return;
-  if (k === "a") { pc = { ...pc, a: 3 }; return; }
-  if (!link) { pc = { ...pc, s: 9 }; return; }
-  link = false; pc = { ...pc, s: 3 };
-};
 export const saveLogin = (k: Id) => {
-  if (pc[k] !== 3) return;
+  if (pc[k] !== 2) return;
   if (!BROKEN_SAVE_WITHOUT_CLAIM) {
-    if (!tx[k]) { pc = { ...pc, [k]: 9 }; return; }
+    if (!tx[k] || (k === "s" && !link)) { pc = { ...pc, [k]: 9 }; return; }
     tx = { ...tx, [k]: false };
   }
-  login = "B"; session = "B"; pc = { ...pc, [k]: 4 };
+  login = "B"; session = "B"; link = false; pc = { ...pc, [k]: 4 };
   if (forgot) savedAfterForget = true;
 };
 export const finish = (k: Id) => {

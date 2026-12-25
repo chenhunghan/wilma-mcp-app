@@ -151,11 +151,14 @@ beforeEach(() => {
 });
 
 describe("one sign-in link", () => {
-  it("is used up once when two consume it together", async () => {
+  it("is used up once when two of its sign-ins save together", async () => {
     const { vault } = setup();
     const { nonce } = (await vault.issueLinkNonce())!;
-    const used = await Promise.all([vault.consumeLinkNonce(nonce), vault.consumeLinkNonce(nonce)]);
-    expect(used.filter(Boolean)).toHaveLength(1);
+    const signIns = ["a", "b"];
+    for (const id of signIns) await vault.putSignIn(id, { kind: "signin", browser: "b", stage: "wilma", linkNonce: nonce });
+    const saved = await Promise.all(signIns.map((id) => vault.saveLoginFor(id, { ...LOGIN, username: id }, "{}", false, nonce)));
+    expect(saved).toEqual([true, false]);
+    expect(await vault.loadLogin()).toMatchObject({ username: "a" });
   });
 
   it("completes one sign-in when it was opened twice and both are sent together", async () => {
@@ -164,8 +167,45 @@ describe("one sign-in link", () => {
     const [a, b] = [await linkAtWilmaStep(link, env), await linkAtWilmaStep(link, env)];
     const save = vi.spyOn(vault, "saveLoginFor");
     const answers = await Promise.all([a, b].map((page) => handleSignInLink(post("/signin", page, WILMA), env)));
-    expect(save).toHaveBeenCalledTimes(1);
+    expect((await Promise.all(save.mock.results.map((r) => r.value))).filter(Boolean)).toHaveLength(1);
     expect(answers.map((r) => r.status).sort()).toEqual([200, 410]);
+  });
+});
+
+describe("a sign-in link opened before the first login, when the owner has logged in another way since", () => {
+  const OTHER = { ...WILMA, username: "someone-else" };
+  async function early() {
+    const { env, vault } = setup();
+    const page = await linkAtWilmaStep((await createSignInLink(vault, new Sealer(KEY), ORIGIN))!, env);
+    const send = (fields: Record<string, string>) => handleSignInLink(post("/signin", page, fields), env);
+    return { vault, send, ownerLogsIn: () => vault.saveLogin(LOGIN, "{}", false) };
+  }
+
+  it("doesn't replace the login from the code step", async () => {
+    const { vault, send, ownerLogsIn } = await early();
+    vi.mocked(tryLogin).mockImplementationOnce(async () => CODE_NEEDED);
+    await send(OTHER);
+    await ownerLogsIn();
+    expect((await send({ code: "123456", setup_key: "" })).status).toBe(410);
+    expect(await vault.loadLogin()).toMatchObject({ username: LOGIN.username });
+  });
+
+  it("doesn't replace the login saved while Wilma checked the password", async () => {
+    const { vault, send, ownerLogsIn } = await early();
+    const wilma = holdLogin();
+    const late = send(OTHER);
+    await wilma.arrived;
+    await ownerLogsIn();
+    wilma.answer(OK);
+    expect((await late).status).toBe(410);
+    expect(await vault.loadLogin()).toMatchObject({ username: LOGIN.username });
+  });
+
+  it("tries no password of the saved account", async () => {
+    const { send, ownerLogsIn } = await early();
+    await ownerLogsIn();
+    expect((await send({ ...WILMA, password: "a guess" })).status).toBe(410);
+    expect(tryLogin).not.toHaveBeenCalled();
   });
 });
 
@@ -649,6 +689,46 @@ describe("a call given up before its form was sent", () => {
   });
 });
 
+describe("a session that ends while a form is sent", () => {
+  /** Another login to the account ends it just before the form reaches Wilma, or after, before the page that the form leads to */
+  it.each(["before", "after"])("says whether the message may have been sent: %s", async (when) => {
+    const parent = { username: `ended ${when}`, password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    await signIn(vault, parent);
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const isForm = init.method === "POST" && new URL(url).pathname.startsWith("/!");
+      if (isForm && when === "before") wilma.endSessions();
+      const answer = await wilma.fetch(new Request(url, init));
+      if (isForm && when === "after") wilma.endSessions();
+      return answer;
+    });
+    const { content } = await withAccess(env, ORIGIN, (a) => sendReplyWith(a, { student: "Aino", message_id: 602, mode: "private", text: "Selvä" }));
+    const answer = (content as { text: string }[])[0].text;
+    expect(wilma.school.sent).toHaveLength(when === "after" ? 1 : 0);
+    expect(answer).toMatch(when === "after" ? /may have gone through: don't send it again/ : /Nothing was sent to Wilma. Calling this again/);
+    if (when === "after") expect(answer).not.toMatch(/nothing was sent/i);
+  });
+});
+
+describe("a send whose answer was lost for a reason with advice of its own", () => {
+  it("doesn't say to try again when Wilma's answer came from outside Finland", async () => {
+    const parent = { username: "abroad", password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    env.WILMA_ALLOWED_COLOS = "HEL";
+    await signIn(vault, parent);
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const answer = await wilma.fetch(new Request(url, init));
+      if (init.method === "POST" && new URL(url).pathname.startsWith("/!")) answer.headers.set("cf-ray", "abc-FRA");
+      return answer;
+    });
+    const { content } = await withAccess(env, ORIGIN, (a) => sendReplyWith(a, { student: "Aino", message_id: 602, mode: "private", text: "Selvä" }));
+    const answer = (content as { text: string }[])[0].text;
+    expect(wilma.school.sent).toHaveLength(1);
+    expect(answer).toMatch(/outside Finland.*may have gone through: don't send it again/);
+    expect(answer).not.toMatch(/try again/i);
+  });
+});
+
 describe("tool logins", () => {
   it("lets one tool call at a time log in with a saved login; the others are told to wait", async () => {
     const { env, vault } = setup();
@@ -768,6 +848,55 @@ describe("two-step codes from the saved setup key", () => {
     expect((await asks(at)).answer.isError).toBeFalsy();
     expect(at.sent).toEqual([false, true, true]);
     expect(await rejected(at.vault)).toBe(false);
+  });
+
+  const answersCodeWith = (answer: () => Response) => {
+    const wilma = fetch;
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => (url.endsWith("/otp/check") ? Promise.resolve(answer()) : wilma(url, init)));
+    return () => vi.stubGlobal("fetch", wilma);
+  };
+  const webPage = (status: number) => () => new Response("<html>Huoltokatko</html>", { status, headers: { "Content-Type": "text/html" } });
+  const UNCLEAR: [string, () => Response][] = [
+    ["a web page, 200", webPage(200)],
+    ["a web page, 403", webPage(403)],
+    ["a web page, 503", webPage(503)],
+    ["JSON, 429", () => Response.json({ error: "Too many requests" }, { status: 429 })],
+    ["JSON with a no, 429", () => Response.json({ success: false }, { status: 429 })],
+    ["JSON without a yes or no", () => Response.json({ message: "?" })],
+  ];
+
+  it.each(UNCLEAR)("keeps the login after an unclear answer to the code, and tries it again only after a pause: %s", async (kind, answer) => {
+    const { answer: at } = await answered(withKey(`key-8 ${kind}`));
+    const tried = at.wilma.passwordsTried;
+    const worksAgain = answersCodeWith(answer);
+    for (let call = 0; call < 3; call++) {
+      const text = JSON.stringify((await asks(at)).answer);
+      expect(text).toContain("try it again in 10 minutes");
+      expect(text).not.toContain("/signin?t=");
+    }
+    expect(at.wilma.passwordsTried - tried).toBe(1);
+    expect(await rejected(at.vault)).toBe(false);
+    worksAgain();
+    vi.setSystemTime(Date.now() + LIMITS.loginPauseMs);
+    expect((await asks(at)).answer.isError).toBeFalsy();
+  });
+
+  it("pauses too when the login that failed was to confirm a send, and still says it may have gone through", async () => {
+    const { answer: at } = await answered(withKey("key-9"));
+    const tried = at.wilma.passwordsTried;
+    answersCodeWith(webPage(429));
+    const send = withAccess(at.env, ORIGIN, async (access) => {
+      try {
+        return await sendOnce(() => homework(access));
+      } catch (err) {
+        const answer = writeError(err, "the report", "Check Wilma.");
+        if (answer) return answer;
+        throw err;
+      }
+    });
+    expect(JSON.stringify((await answered(send)).answer)).toMatch(/may have gone through: don't send it again. Check Wilma\."/);
+    expect(JSON.stringify((await asks(at)).answer)).toContain("try it again in 10 minutes");
+    expect(at.wilma.passwordsTried - tried).toBe(1);
   });
 
   it("gives logins made in different places at once different codes, or tells them to wait", async () => {

@@ -1,5 +1,8 @@
+import { DOWNLOAD_TIMEOUT_MS } from "@wilm-ai/wilma-client/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env.js";
 import { OutsideFinlandError, outsideFinland, rayColo, workersTransport } from "../src/transport.js";
+import { fetchExternalFile } from "../src/wilma.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -54,5 +57,38 @@ describe("workersTransport", () => {
     const wrapped = new Error("fetch failed", { cause: new Error("network", { cause: inner }) });
     expect(outsideFinland(wrapped)).toBe(inner);
     expect(outsideFinland(new Error("other"))).toBeNull();
+  });
+});
+
+describe("a file on another site", () => {
+  const FILE = "https://files.example/a.pdf";
+  const PDF = { headers: { "Content-Type": "application/pdf" } };
+  afterEach(() => vi.useRealTimers());
+
+  it("is given up when the site doesn't answer", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", (_: URL, { signal }: RequestInit) => new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason))));
+    const file = expect(fetchExternalFile({} as Env, FILE)).rejects.toThrow("files.example didn't answer in time");
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS);
+    await file;
+  });
+
+  it("may take long, but not stop halfway", async () => {
+    vi.useFakeTimers();
+    let site!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal("fetch", async (_: URL, { signal }: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void (site = c) });
+      signal?.addEventListener("abort", () => site.error(signal.reason));
+      return new Response(body, PDF);
+    });
+    const reader = (await fetchExternalFile({} as Env, FILE))!.body!.getReader();
+    for (let part = 0; part < 3; part++) {
+      await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS - 1_000);
+      site.enqueue(new Uint8Array([part]));
+      expect((await reader.read()).value).toEqual(new Uint8Array([part]));
+    }
+    const stalled = expect(reader.read()).rejects.toThrow("files.example didn't answer in time");
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS);
+    await stalled;
   });
 });

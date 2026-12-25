@@ -8,6 +8,7 @@
 import {
   AuthenticationError,
   CredentialsUnavailableError,
+  DOWNLOAD_TIMEOUT_MS,
   LoginBlockedError,
   MfaRequiredError,
   NetworkError,
@@ -23,7 +24,7 @@ import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
 import { CODE_MS, totpCode } from "./totp.js";
-import { outsideFinland, workersTransport } from "./transport.js";
+import { codeUnclear, outsideFinland, workersTransport } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
   WilmaAccess,
@@ -44,6 +45,37 @@ export class CodeNeededError extends Error {
   }
 }
 
+/** fetch() that ends when the site stops sending for a minute, as fetchPublic does: a big file on a slow line still comes. */
+async function fetchWhileItAnswers(url: URL): Promise<Response> {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop.abort(new Error(`${url.host} didn't answer in time`)), DOWNLOAD_TIMEOUT_MS);
+  };
+  wait();
+  try {
+    const response = await fetch(url, { redirect: "follow", headers: { Accept: "*/*" }, signal: stop.signal });
+    if (!response.ok || !response.body || isHtmlResponse(response)) {
+      clearTimeout(timer);
+      return response;
+    }
+    const watched = new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, out) {
+        wait();
+        out.enqueue(chunk);
+      },
+      flush: () => clearTimeout(timer),
+    });
+    const headers = new Headers(response.headers);
+    headers.delete("Content-Encoding"); // fetch() has unpacked it
+    return new Response(response.body.pipeThrough(watched), { status: response.status, headers });
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+}
+
 /**
  * Files that bulletins link to on other sites, fetched like a signed-out
  * browser: no Wilma cookies, redirects followed. `global_fetch_strictly_public`
@@ -51,10 +83,10 @@ export class CodeNeededError extends Error {
  * owner's own computer fetchPublic does. A web page instead of a file is "not
  * a file" (null).
  */
-async function fetchExternalFile(env: Env, url: string): Promise<Response | null> {
+export async function fetchExternalFile(env: Env, url: string): Promise<Response | null> {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-  const response = await (env.LOCAL ? env.LOCAL.fetchPublic(parsed) : fetch(parsed, { redirect: "follow", headers: { Accept: "*/*" } }));
+  const response = await (env.LOCAL ? env.LOCAL.fetchPublic(parsed) : fetchWhileItAnswers(parsed));
   if (!response.ok) {
     await response.body?.cancel();
     throw new Error(`The linked site answered HTTP ${response.status}`);
@@ -208,7 +240,14 @@ export async function withAccess(
     // Logging in again with a refused password could get the account locked
     const cause = err instanceof MaybeSentError ? err.cause : err;
     if (loginRefused(cause)) await vault.markLoginRejected(version);
+    const unclear = codeUnclear(err);
+    if (unclear) {
+      await vault.pauseToolLogins(version);
+      // This client has the password now; a new one asks for it, and is told of the pause
+      dropPooledSession(account.keys!);
+    }
     if (err instanceof MaybeSentError && err.answer) {
+      if (unclear) return err.answer;
       const [{ text }] = err.answer.content as { type: "text"; text: string }[];
       // Not the sign-in answer: its "then try again" would invite a second send.
       return textResult(`${text} Wilma also refused the saved login, so this server stopped using it; the next call gives a sign-in link.`, true);
@@ -238,7 +277,10 @@ export function toolAccount(env: Env, login: WilmaLogin, version: number): Acces
     profile: { ...profileOf(login), password: "" },
     password: async () => {
       const turn = await vaultOf(env).claimToolLogin(version);
-      if (!turn.ok) throw new CredentialsUnavailableError(TOOL_LOGIN_REFUSED[turn.reason], { reason: turn.reason });
+      if (!turn.ok) {
+        const why = turn.reason === "login-paused" ? pausedFor(turn.retryAfterMs) : TOOL_LOGIN_REFUSED[turn.reason];
+        throw new CredentialsUnavailableError(why, { reason: turn.reason });
+      }
       return login.password;
     },
     keys: keysFor(login, version),
@@ -252,10 +294,14 @@ const TOOL_LOGIN_REFUSED = {
   "login-rejected": "Wilma rejected the saved login (the password may have changed), so this server stopped using it.",
 } as const;
 
+const pausedFor = (ms: number): string =>
+  `Wilma didn't say whether the last two-step code was right. That's likely a problem at Wilma: the login is still saved, and this server can try it again in ${Math.ceil(ms / 60_000)} minutes. Don't retry before.`;
+
 export async function errorAnswer(env: Env, origin: string, err: unknown): Promise<CallToolResult> {
   const away = outsideFinland(err);
   if (away) return textResult(away.message, true);
-  if (err instanceof CredentialsUnavailableError && err.reason === "login-busy") return textResult(err.message, true);
+  if (err instanceof CredentialsUnavailableError && (err.reason === "login-busy" || err.reason === "login-paused")) return textResult(err.message, true);
+  if (codeUnclear(err)) return textResult(pausedFor(LIMITS.loginPauseMs), true);
   if (err instanceof CodeNeededError || err instanceof MfaRequiredError) {
     return signInAnswer(
       env,

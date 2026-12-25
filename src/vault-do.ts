@@ -55,6 +55,10 @@ export class WilmaVault extends DurableObject<Env> {
   loginUnreadable() {
     return this.vault.loginUnreadable();
   }
+  pauseToolLogins(version: number) {
+    return this.vault.pauseToolLogins(version);
+  }
+
   markLoginRejected(version: number) {
     return this.vault.markLoginRejected(version);
   }
@@ -67,8 +71,8 @@ export class WilmaVault extends DurableObject<Env> {
   saveLogin(login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean) {
     return this.vault.saveLogin(login, session, twoStep);
   }
-  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean) {
-    return this.vault.saveLoginFor(signIn, login, session, twoStep);
+  saveLoginFor(signIn: string, login: Omit<WilmaLogin, "savedAt">, session: string, twoStep: boolean, linkNonce?: string) {
+    return this.vault.saveLoginFor(signIn, login, session, twoStep, linkNonce);
   }
   clearLogin() {
     return this.vault.clearLogin();
@@ -117,8 +121,5 @@ export class WilmaVault extends DurableObject<Env> {
   }
   peekLinkNonce(nonce: string) {
     return this.vault.peekLinkNonce(nonce);
-  }
-  consumeLinkNonce(nonce: string) {
-    return this.vault.consumeLinkNonce(nonce);
   }
 }

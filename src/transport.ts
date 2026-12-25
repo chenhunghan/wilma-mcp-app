@@ -14,10 +14,13 @@
  *
  * It's also the last place to stop a form (a message, an answer, an absence
  * report) once the assistant has given the call up: the client reads Wilma
- * again after it's told to send one.
+ * again after it's told to send one. And the only place that sees Wilma's
+ * answers to a form and to a two-step code themselves: the client reads a
+ * logout on the page after the form as "nothing was sent", and any unknown
+ * answer to a code as a wrong code.
  */
-import type { WilmaTransport } from "@wilm-ai/wilma-client/core";
-import { GivenUpError, callSignal } from "./call.js";
+import { NetworkError, type WilmaTransport } from "@wilm-ai/wilma-client/core";
+import { GivenUpError, callSignal, formSent } from "./call.js";
 
 export class OutsideFinlandError extends Error {
   constructor(readonly colo: string) {
@@ -28,6 +31,14 @@ export class OutsideFinlandError extends Error {
   }
 }
 
+/** A NetworkError, because the library tries to log in again after any other. */
+export class CodeUnclearError extends NetworkError {
+  constructor(readonly status: number) {
+    super(`Wilma didn't say whether the two-step code was right (HTTP ${status})`);
+    this.name = "CodeUnclearError";
+  }
+}
+
 /** The data center in a `cf-ray` header ("8f1c2a-HEL" → "HEL"), or null. */
 export function rayColo(ray: string | null): string | null {
   return /-([A-Z]{3})$/.exec(ray ?? "")?.[1] ?? null;
@@ -35,6 +46,26 @@ export function rayColo(ray: string | null): string | null {
 
 /** Forms are sent from a child's own pages. A login and a logout aren't: a call that's given up finishes those. */
 const isForm = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname.startsWith("/!");
+
+const isCode = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname === "/api/v1/accounts/me/mfa/otp/check";
+
+/** Wilma's yes or no to a code, as the client reads it. A rate limit, a maintenance page or an error is neither. */
+function answersCode(status: number, text: string): boolean {
+  if (status === 429 || status >= 500) return false;
+  try {
+    const data = JSON.parse(text) as { payload?: { success?: unknown }; success?: unknown } | null;
+    return typeof (data?.payload?.success ?? data?.success) === "boolean";
+  } catch {
+    return false;
+  }
+}
+
+/** As the client tells that the session had ended: then Wilma didn't take the form. */
+function loggedOut({ status, headers }: Response, url: string): boolean {
+  if (status === 401 || status === 403) return true;
+  const location = status >= 300 && status < 400 && headers.get("location");
+  return !!location && /^\/login\/?$/i.test(new URL(location, url).pathname);
+}
 
 export function workersTransport(allowed: Set<string>): WilmaTransport {
   return async (req) => {
@@ -51,20 +82,30 @@ export function workersTransport(allowed: Set<string>): WilmaTransport {
       await resp.body?.cancel();
       throw new OutsideFinlandError(colo);
     }
+    const sent = isForm(req.method, req.url) && formSent();
+    if (sent) sent.taken = !loggedOut(resp, req.url);
+    let body: string | typeof resp.body = resp.body;
+    if (isCode(req.method, req.url)) {
+      body = await resp.text();
+      if (!answersCode(resp.status, body)) throw new CodeUnclearError(resp.status);
+    }
     return {
       status: resp.status,
       headers: resp.headers,
       setCookies: resp.headers.getSetCookie(),
-      body: resp.body,
+      body,
     };
   };
 }
 
-/** The OutsideFinlandError in an error's cause chain (the client wraps transport errors). */
-export function outsideFinland(err: unknown): OutsideFinlandError | null {
+/** This kind of error in an error's cause chain (the client wraps transport errors). */
+function inChain<T>(err: unknown, kind: new (...args: never[]) => T): T | null {
   for (let e = err, depth = 0; e && depth < 6; depth++) {
-    if (e instanceof OutsideFinlandError) return e;
+    if (e instanceof kind) return e;
     e = (e as { cause?: unknown }).cause;
   }
   return null;
 }
+
+export const outsideFinland = (err: unknown): OutsideFinlandError | null => inChain(err, OutsideFinlandError);
+export const codeUnclear = (err: unknown): CodeUnclearError | null => inChain(err, CodeUnclearError);
