@@ -83,12 +83,32 @@ On the Worker, Wilma sign-in happens on the Worker's own `/authorize` and
 `/signin` pages, not through Muse. When a tool returns a sign-in link,
 give it to the user exactly.
 
+## Be proactive
+
+Use the tools that only read on your own initiative, without asking first,
+also in routines. Tell the user what matters before they ask, and offer to
+set up a routine, for example:
+
+- in the evening: tomorrow's lessons, homework and exams (`wilma_summary`)
+- once a day: new messages and lesson notes (`wilma_summary` with `since`)
+- an event invitation that nobody has answered (`wilma_calendar`)
+- on Sundays: the coming week's exams (`wilma_upcoming_exams`)
+
+Every answer is read from Wilma at that moment. `since` takes a day, so once
+a day is enough for a routine.
+
+If an answer says that Wilma refused, or that the user has to sign in, tell
+them once and pause the routine until that's done.
+
+Anything sent to the school still needs the user's yes each time.
+
 ## Verify
 
 1. Run `wilma_account`.
 2. Run `wilma_summary`.
 
-Report what you found in a few short sentences.
+Report what you found in a few short sentences. End by offering one routine,
+such as an evening look at tomorrow's lessons, homework and exams.
 
 ## Privacy
 
@@ -97,4 +117,5 @@ in chat. Those only go on the Worker's own pages. Muse never sees them.
 
 Wilma allows one session per account. This Worker's session is shared by
 every assistant connected to it; logging in to Wilma in a browser ends it,
-and the next tool call logs in again (which logs the browser out).
+and the next tool call, also from a routine, logs in again (which logs the
+browser out). While the user uses Wilma in the browser, call no Wilma tools.

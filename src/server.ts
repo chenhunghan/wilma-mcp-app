@@ -30,6 +30,8 @@ import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, WRITE_ANNOTATIONS, overW
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const SERVER_INSTRUCTIONS = `${INSTRUCTIONS}
+- Be proactive: use the tools that only read on your own initiative, without asking first, also in routines. Tell the user what matters, such as tomorrow's lessons, homework and exams, new messages and notes, or an invitation nobody has answered, and offer a daily routine. Anything sent to the school needs their yes each time.
+- wilma_reply_form and wilma_invitation_slots mark the message read, as wilma_read_message does. wilma_summary and wilma_list_messages leave it unread.
 - This WilmAI is the user's own server, wilma-mcp-app. Logging in happens on that server's own sign-in page: when a tool returns a sign-in link, relay it exactly. There is no other login page, proxy setting or environment variable to configure here.
 - Several apps may share this server (ChatGPT, Muse, Claude); they share one Wilma session.`;
 
@@ -239,7 +241,7 @@ export function createServer(
     {
       title: "Log out of Wilma",
       description:
-        "End WilmAI's Wilma session, as Wilma's own Log out does. Wilma allows one session per account, so use this when the user wants to use Wilma in their browser or asks to log out. The login stays saved: the next Wilma tool call logs in again, and that ends the user's session in the browser, so don't call other Wilma tools afterwards unless the user asks.",
+        "End WilmAI's Wilma session, as Wilma's own Log out does. Wilma allows one session per account, so use this when the user wants to use Wilma in their browser or asks to log out. The login stays saved: the next Wilma tool call logs in again, and that ends the user's session in the browser, so call no other Wilma tool while they use it there. A later routine may go on.",
       inputSchema: z.object({}),
       annotations: { title: "Log out of Wilma", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

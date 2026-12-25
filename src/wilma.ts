@@ -274,7 +274,7 @@ export async function errorAnswer(env: Env, origin: string, err: unknown): Promi
   }
   if (err instanceof AuthenticationError) {
     return textResult(
-      "Someone logged out of Wilma while this was running, so there's no answer. The login is still saved: asking again logs in to Wilma again, so do that only if the user still wants it.",
+      "Someone logged out of Wilma while this was running, so there's no answer. The login is still saved: asking again logs in to Wilma again and ends the user's session in the browser, so wait while they use Wilma there.",
       true,
     );
   }

@@ -95,6 +95,8 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 
 **How do I ask ChatGPT or Claude about Wilma?** Deploy your server, connect your assistant, and ask in your own words: *"What homework is there for tomorrow?"*, *"When is the next maths exam?"*, *"Is there anything new from the teacher?"*
 
+**Can it tell me things without my asking?** Yes, if your assistant can run routines. Ask it for one, such as *"Every evening, tell me about tomorrow's lessons, homework and exams."* The server does nothing in Wilma by itself: it reads Wilma only when an assistant asks it to, and that can be a routine you've set up. Assistants are told to look on their own and to point out what matters. Anything sent to the school still needs your yes each time.
+
 **What does it cost?** The server is free and open source, and Cloudflare's free plan is enough. Whether your assistant's plan lets you add your own MCP server is up to the company behind it.
 
 **I forgot my PIN.** In the Cloudflare dashboard, open your Worker → *Settings → Variables and Secrets*, and change `OWNER_PIN`. Assistants that are already connected keep working. A new PIN also ends a lockout after too many wrong PINs, and closes open Settings pages. On your own computer, run `npx wilma-mcp-app reset` instead, and log in to Wilma again.
@@ -103,7 +105,7 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 
 **I want to use another Wilma account.** Open `/settings`, then *Wilma login → Log in again*.
 
-**Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser.
+**Wilma logged me out in my browser.** Wilma allows one session per account. When your server logs in to Wilma, Wilma logs you out in the browser. Ask your assistant to "log out of Wilma" to end the server's session, then use Wilma in the browser. A routine that runs meanwhile logs you out again.
 
 **Can it change things in Wilma?** Yes, a few things, each only after you say yes:
 
