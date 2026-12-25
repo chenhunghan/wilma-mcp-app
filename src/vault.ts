@@ -114,6 +114,9 @@ export const LIMITS = {
 
 type Expiring = { exp: number; sealed: string };
 
+/** A rate limit's record. Version 0.6.0 and older know no `times`, and still find their `count` here after a rollback. */
+type Counted = { times?: number[]; count: number; exp: number };
+
 export type PinResult =
   | { ok: true }
   | { ok: false; reason: "wrong" | "unset" }
@@ -251,13 +254,14 @@ export class Vault {
 
   // ── Rate limits ───────────────────────────────────
 
-  /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
+  /** Counts one event in `bucket`; refused while there were `limit` of them in the last `windowMs`. */
   rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
     return this.serial(async () => {
-      const current = await this.bucket(bucket, windowMs);
-      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      const times = await this.timesOf(bucket, windowMs);
+      const now = this.now();
+      if (times.length >= limit) return { ok: false, retryAfterMs: times[times.length - limit] + windowMs - now };
       await this.sweep("rate:");
-      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      await this.putTimes(bucket, [...times, now], windowMs);
       return { ok: true };
     });
   }
@@ -265,7 +269,7 @@ export class Vault {
   /**
    * Reserves one Wilma login from a sign-in page before it's made, so parallel
    * requests can't run more than the limits: 5 per sign-in, 5 per one-time
-   * link (across the sign-ins it opens), 10 per 15 minutes for the server.
+   * link (across the sign-ins it opens), 10 in any 15 minutes for the server.
    */
   reserveWilmaLogin(signIn: string, linkNonce?: string): Promise<AttemptResult> {
     return this.serial(async () => {
@@ -277,21 +281,36 @@ export class Vault {
           : []),
         { key: "login:all", limit: LIMITS.maxLoginsPerWindow, windowMs: LIMITS.loginWindowMs, scope: "server" },
       ];
-      const states = await Promise.all(buckets.map((b) => this.bucket(b.key, b.windowMs)));
-      const full = buckets.findIndex((b, i) => states[i].count >= b.limit);
-      if (full >= 0) return { ok: false, scope: buckets[full].scope, retryAfterMs: states[full].exp - now };
-      await this.sweep("rate:");
-      for (const [i, b] of buckets.entries()) {
-        await this.storage.put(`rate:${b.key}`, { count: states[i].count + 1, exp: states[i].exp });
+      const times = await Promise.all(buckets.map((b) => this.timesOf(b.key, b.windowMs)));
+      const full = buckets.findIndex((b, i) => times[i].length >= b.limit);
+      if (full >= 0) {
+        const { scope, limit, windowMs } = buckets[full];
+        return { ok: false, scope, retryAfterMs: times[full][times[full].length - limit] + windowMs - now };
       }
+      await this.sweep("rate:");
+      for (const [i, b] of buckets.entries()) await this.putTimes(b.key, [...times[i], now], b.windowMs);
       return { ok: true };
     });
   }
 
-  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
+  /**
+   * When the bucket's events of the last `windowMs` were. Up to version 0.6.0
+   * only their number was kept: those count as made as late as they can have
+   * been, so that the limit holds across the update too.
+   */
+  private async timesOf(bucket: string, windowMs: number): Promise<number[]> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
-    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
+    const rec = await this.storage.get<Counted>(`rate:${bucket}`);
+    let times = rec?.times;
+    if (rec && !times) {
+      times = Array<number>(rec.count).fill(Math.min(rec.exp, now));
+      await this.putTimes(bucket, times, windowMs);
+    }
+    return (times ?? []).filter((t) => t > now - windowMs);
+  }
+
+  private async putTimes(bucket: string, times: number[], windowMs: number): Promise<void> {
+    await this.storage.put<Counted>(`rate:${bucket}`, { times, count: times.length, exp: times.at(-1)! + windowMs });
   }
 
   // ── The Wilma login ───────────────────────────────
@@ -574,8 +593,10 @@ export class Vault {
     const now = this.now();
     if (now - (this.lastSweep.get(prefix) ?? -Infinity) < LIMITS.sweepEveryMs) return;
     this.lastSweep.set(prefix, now);
-    for (const [key, rec] of await this.storage.list<{ exp?: number }>({ prefix })) {
-      if (typeof rec?.exp === "number" && rec.exp <= now) await this.storage.delete(key);
+    for (const [key, rec] of await this.storage.list<Partial<Counted>>({ prefix })) {
+      // A count without times can still matter after its end (timesOf), for an hour at most
+      const more = rec?.count !== undefined && !rec.times ? 3_600_000 : 0;
+      if (typeof rec?.exp === "number" && rec.exp + more <= now) await this.storage.delete(key);
     }
   }
 }
