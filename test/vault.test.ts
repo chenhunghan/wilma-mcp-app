@@ -62,6 +62,20 @@ describe("Vault", () => {
     expect((await new Vault(storage, { encryptionKey: KEY }).loadLogin())?.password).toBe("hunter2");
   });
 
+  it("asks for the encryption key again after a failed load, and once for calls made together", async () => {
+    let loads = 0;
+    const encryptionKey = async () => {
+      if (++loads === 1) throw new Error("the key's own object restarted");
+      return KEY;
+    };
+    const vault = new Vault(memoryStorage(), { pin: PASS, encryptionKey });
+    const together = () => Promise.allSettled([vault.checkPin(PASS, "me"), vault.putSignIn("t", { kind: "authorize", browser: "b", stage: "pin" })]);
+    expect((await together()).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(loads).toBe(1);
+    expect((await together()).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    expect(loads).toBe(2);
+  });
+
   it("remembers a rejected login until a new one is saved", async () => {
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
     await vault.saveLogin(login, "s", false);
