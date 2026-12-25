@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.6.0...wilma-mcp-app-v0.7.0) (2026-12-25)
+
+
+### Features
+
+* assistants may use this in routines, and are told to be proactive ([#32](https://github.com/chenhunghan/wilma-mcp-app/issues/32)) ([89f62df](https://github.com/chenhunghan/wilma-mcp-app/commit/89f62dffb19c65a48c5e37dbd3974c14737a1f38))
+
+
+### Bug Fixes
+
+* after a switch to another Wilma account, never go on as the old one ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* keep answering after a tool call is given up while Wilma logs in ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* let no more than 10 logins to Wilma through in any 15 minutes ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* say whose printout or attachment it is ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* send nothing to a school once the assistant has given the call up ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* stay logged in to Wilma, and stop giving up a saved login that is right ([#30](https://github.com/chenhunghan/wilma-mcp-app/issues/30)) ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* wait for a two-step code only once in a tool call, also when Wilma is slow ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+* work again right after the encryption key couldn't be loaded once ([4141e4e](https://github.com/chenhunghan/wilma-mcp-app/commit/4141e4e06481352006b556a2564fc0868f8a5920))
+
 ## [0.6.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.5.1...wilma-mcp-app-v0.6.0) (2026-12-23)
 
 
