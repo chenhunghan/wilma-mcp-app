@@ -652,15 +652,6 @@ describe("a login refused while a send is confirmed", () => {
 });
 
 describe("a call given up before its form was sent", () => {
-  const student = "Aino";
-  const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
-    "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),
-    "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
-    "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
-    "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
-    "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
-  };
-
   it.each(Object.keys(FORMS))("doesn't send %s, whatever Wilma was asked for at that moment", async (form) => {
     /** The assistant gives the call up while Wilma answers its nth request. */
     async function givenUpAt(nth: number) {
@@ -734,6 +725,20 @@ describe("a password that Wilma gives no yes or no to", () => {
     }
   });
 
+  it("isn't sent by a call that comes while the pause is being saved", async () => {
+    const { state, vault, ask } = await failing("pause being saved", false);
+    state.answer = page(429);
+    const pause = vault.pauseToolLogins.bind(vault);
+    let between: Promise<string> | undefined;
+    vi.spyOn(vault, "pauseToolLogins").mockImplementationOnce(async (...args) => {
+      await (between = ask());
+      return pause(...args);
+    });
+    await ask();
+    expect(await between).toContain("Another request is logging in");
+    expect(state.tried).toBe(1);
+  });
+
   it("isn't asked for after a 503 on an ordinary page: the session goes on", async () => {
     const parent = { username: "ordinary", password: "pw-1" };
     const { env, vault, wilma } = atWilma(parent);
@@ -748,6 +753,53 @@ describe("a password that Wilma gives no yes or no to", () => {
     expect((await ask()).isError).toBeFalsy();
     expect(wilma.passwordsTried).toBe(tried);
     expect(loads, "the same client").not.toHaveBeenCalled();
+  });
+});
+
+const student = "Aino";
+/** Every tool call that changes something in Wilma */
+const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
+  "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),
+  "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
+  "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
+  "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
+  "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
+};
+
+describe("Wilma's no to a form, and to the page that the form leads to", () => {
+  const status = (n: number) => () => new Response("<html>Virhe</html>", { status: n });
+  const words = (form: string) => () =>
+    /sign-up|refusal/.test(form)
+      ? Response.json({ resultmessage: { message: "Aika on jo varattu", problem: "problem" } })
+      : new Response('<div class="alert alert-danger">Ei onnistu</div>', { headers: { "Content-Type": "text/html" } });
+
+  /** `leads`: Wilma takes the form and redirects to a page, which gives the answer; else the form itself gets it */
+  async function answered(form: string, leads: boolean, answer: () => Response, name: string) {
+    const parent = { username: `no ${form} ${name}`, password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    await signIn(vault, parent);
+    let forms = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const { pathname } = new URL(url);
+      if (init.method === "POST" && pathname.startsWith("/!")) {
+        forms++;
+        return leads ? new Response(null, { status: 303, headers: { Location: "/after-the-form" } }) : answer();
+      }
+      return pathname === "/after-the-form" ? answer() : wilma.fetch(new Request(url, init));
+    });
+    const { content } = await withAccess(env, ORIGIN, FORMS[form]);
+    expect(forms).toBe(1);
+    return (content as { text: string }[])[0].text;
+  }
+
+  it.each(Object.keys(FORMS))("is told apart: %s", async (form) => {
+    for (const n of [400, 403, 404, 429]) {
+      const after = await answered(form, true, status(n), `after ${n}`);
+      expect(after, `${n} on the page after`).toMatch(/may have gone through: don't send it again/);
+      expect(after).not.toMatch(/refused|nothing (was )?(changed|sent)/i);
+      expect(await answered(form, false, status(n), `form ${n}`), `${n} to the form`).toMatch(new RegExp(`Wilma refused it: Wilma answered HTTP ${n}; nothing was changed`));
+    }
+    for (const leads of [true, false]) expect(await answered(form, leads, words(form), `words ${leads}`)).toMatch(/Wilma refused it: .*(Ei onnistu|jo varattu)/);
   });
 });
 

@@ -242,9 +242,9 @@ export async function withAccess(
     if (loginRefused(cause)) await vault.markLoginRejected(version);
     const unclear = loginUnclear(err);
     if (unclear) {
-      await vault.pauseToolLogins(version, pauseAfter(unclear));
-      // This client has the password now; a new one asks for it, and is told of the pause
+      // This client has the password now; a new one asks for it, and is told of the pause. So before anything is waited for
       dropPooledSession(account.keys!);
+      await vault.pauseToolLogins(version, pauseAfter(unclear));
     }
     if (err instanceof MaybeSentError && err.answer) {
       if (unclear) return err.answer;

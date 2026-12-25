@@ -72,6 +72,9 @@ export async function sendOnce<T>(send: () => Promise<T>): Promise<T> {
   try {
     return await duringSend(form, send);
   } catch (err) {
+    // A status on the page that a form led to says nothing about the form; Wilma's own words there do.
+    const status = form.redirected && err instanceof WriteRefusedError && /^Wilma answered HTTP \d+/.exec(err.message);
+    if (status) throw new MaybeSentError(`${status[0]} after it got this`);
     if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError || err instanceof GivenUpError) throw err;
     // The library says "nothing was sent" also when the session ended after Wilma took the form, on the page that follows.
     if (err instanceof SessionEndedError && /nothing was sent/i.test(err.message)) {

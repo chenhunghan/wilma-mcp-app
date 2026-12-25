@@ -16,8 +16,8 @@
  * report) once the assistant has given the call up: the client reads Wilma
  * again after it's told to send one. And the only place that sees Wilma's
  * answers to a form and to a two-step code themselves: the client reads a
- * logout on the page after the form as "nothing was sent", and any unknown
- * answer to a code as a wrong code.
+ * logout or an error on the page after the form as "nothing was sent", and any
+ * unknown answer to a code as a wrong code.
  */
 import { NetworkError, wrapNetworkError, type WilmaTransport } from "@wilm-ai/wilma-client/core";
 import { GivenUpError, callSignal, formSent } from "./call.js";
@@ -93,7 +93,10 @@ export function workersTransport(allowed: Set<string>): WilmaTransport {
       throw new OutsideFinlandError(colo);
     }
     const sent = isForm(req.method, req.url) && formSent();
-    if (sent) sent.taken = !loggedOut(resp, req.url);
+    if (sent) {
+      sent.taken = !loggedOut(resp, req.url);
+      sent.redirected = sent.taken && resp.status >= 300 && resp.status < 400;
+    }
     if ((resp.status === 429 || resp.status >= 500) && isLogin) {
       await resp.body?.cancel();
       throw new LoginUnclearError(resp.status);

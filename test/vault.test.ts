@@ -98,6 +98,19 @@ describe("Vault", () => {
     now += 60_000;
     expect(await vault.claimToolLogin(1)).toEqual({ ok: false, reason: "login-paused", retryAfterMs: LIMITS.loginPauseMs - 60_000 });
     expect(await vault.claimToolLogin(2)).toEqual({ ok: true });
+    now += LIMITS.toolLoginMs;
+    await vault.pauseToolLogins(2, LIMITS.loginPauseMs);
+    // The old login's answer comes late
+    await vault.pauseToolLogins(1, LIMITS.loginPauseMs);
+    expect(await vault.claimToolLogin(2)).toMatchObject({ reason: "login-paused" });
+  });
+
+  it("ends the pause when its time is over", async () => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    await vault.pauseToolLogins(1, LIMITS.loginPauseMs);
+    now += 60_000;
+    expect(await vault.claimToolLogin(1)).toMatchObject({ ok: false });
     now += LIMITS.loginPauseMs - 60_000;
     expect(await vault.claimToolLogin(1)).toEqual({ ok: true });
   });
