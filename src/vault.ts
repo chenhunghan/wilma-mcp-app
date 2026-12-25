@@ -14,6 +14,7 @@
  */
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
+import { sessionKeyV2 } from "./vendor/wilmai/session-keys.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
 export interface VaultStorage {
@@ -442,29 +443,43 @@ export class Vault {
   }
 
   // ── The Wilma session (serialized cookie jar) ──
+  //
+  // It's the saved login's, and `account` (sessionKeyV2) says whose session a
+  // tool call means: one in flight while the owner saves another account's
+  // login can't put its session in the new one's place, go on with the new
+  // one's or remove it, and one in flight during Forget can't put its own back.
+  // The account and not the login's version: Wilma ends an account's older
+  // sessions, so of the same account the newest is right, whichever login made it.
 
-  async loadSession(): Promise<string | null> {
-    const sealed = await this.storage.get<string>("session");
-    if (!sealed) return null;
-    try {
-      return await this.sealer.open<string>("session", sealed);
-    } catch (err) {
-      if (!(err instanceof UnsealError)) throw err;
-      await this.storage.delete("session");
-      return null;
-    }
+  private async isSavedAccount(account: string): Promise<boolean> {
+    const login = await this.loadLogin();
+    return !!login && sessionKeyV2(login.baseUrl, login.username) === account;
   }
 
-  /** Only while a login is saved: a tool call that was in flight during Forget can't put its session back. */
-  saveSession(state: string): Promise<void> {
+  loadSession(account: string): Promise<string | null> {
     return this.serial(async () => {
-      const sealed = await this.sealer.seal("session", state);
-      if (await this.storage.get("login")) await this.storage.put("session", sealed);
+      const sealed = await this.storage.get<string>("session");
+      if (!sealed || !(await this.isSavedAccount(account))) return null;
+      try {
+        return await this.sealer.open<string>("session", sealed);
+      } catch (err) {
+        if (!(err instanceof UnsealError)) throw err;
+        await this.storage.delete("session");
+        return null;
+      }
     });
   }
 
-  async removeSession(): Promise<void> {
-    await this.storage.delete("session");
+  saveSession(account: string, state: string): Promise<void> {
+    return this.serial(async () => {
+      if (await this.isSavedAccount(account)) await this.storage.put("session", await this.sealer.seal("session", state));
+    });
+  }
+
+  removeSession(account: string): Promise<void> {
+    return this.serial(async () => {
+      if (await this.isSavedAccount(account)) await this.storage.delete("session");
+    });
   }
 
   // ── Sign-ins in progress ──────────────────────────

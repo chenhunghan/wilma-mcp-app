@@ -4,15 +4,20 @@
  * WebCrypto or network await, so interleavings that serial() must prevent
  * actually happen.
  */
-import { AuthenticationError } from "@wilm-ai/wilma-client/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthenticationError, WilmaClient } from "@wilm-ai/wilma-client/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeWilma, type FakeAccount } from "../e2e/support/fake-wilma.js";
 import { handleAuthorize } from "../src/authorize.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
 import { handleSignInLink } from "../src/signin.js";
 import { createSignInLink } from "../src/signin-link.js";
+import { workersTransport } from "../src/transport.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
-import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";
+import type { WilmaAccess } from "../src/vendor/wilmai/agent-data.js";
+import { json } from "../src/vendor/wilmai/mcp-tools.js";
+import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
+import { logout, toolAccount, tryLogin, withAccess } from "../src/wilma.js";
 import { sendOnce, writeError } from "../src/writes.js";
 
 vi.mock("../src/wilma.js", async (original) => ({
@@ -37,7 +42,8 @@ function memoryStorage(): VaultStorage {
 }
 
 function setup() {
-  const vault = new Vault(memoryStorage(), { pin: PIN, encryptionKey: KEY });
+  const storage = memoryStorage();
+  const vault = new Vault(storage, { pin: PIN, encryptionKey: KEY });
   const completeAuthorization = vi.fn(async () => {
     await new Promise((r) => setTimeout(r, 5));
     return { redirectTo: "https://claude.ai/api/mcp/auth_callback?code=c&state=s" };
@@ -59,7 +65,7 @@ function setup() {
       completeAuthorization,
     },
   } as unknown as Env;
-  return { env, vault, completeAuthorization };
+  return { env, vault, storage, completeAuthorization };
 }
 
 /** Opens a sign-in page as a new browser would: its form's id and its binding cookie. */
@@ -110,6 +116,43 @@ async function linkAtWilmaStep(link: string, env: Env) {
   return page;
 }
 
+/** The vault with a fake Wilma behind fetch(). Tool calls share a client per account, so each test has accounts of its own. */
+function atWilma(...accounts: FakeAccount[]) {
+  const wilma = new FakeWilma(accounts);
+  const held = new Map<string, { arrive: () => void; let: Promise<void> }>();
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const request = new Request(url, init);
+    const route = `${request.method} ${new URL(url).pathname}`;
+    const hold = held.get(route);
+    held.delete(route);
+    hold?.arrive();
+    await hold?.let;
+    return wilma.fetch(request);
+  });
+  return {
+    ...setup(),
+    wilma,
+    /** The next such request reaches Wilma only when the test says so. */
+    hold(route: string) {
+      let go!: () => void;
+      const released = new Promise<void>((r) => (go = r));
+      const arrived = new Promise<void>((arrive) => held.set(route, { arrive, let: released }));
+      return { arrived, go };
+    },
+  };
+}
+
+/** The owner's sign-in page logs in to Wilma and saves the login. The session it saved. */
+async function signIn(vault: Vault, { username, password }: FakeAccount): Promise<string> {
+  const login = { baseUrl: HELSINKI, username, password };
+  const session = (await WilmaClient.login(login, undefined, { transport: workersTransport(new Set()) })).exportSession();
+  await vault.saveLogin(login, session, false);
+  return session;
+}
+const savedSession = (vault: Vault, { username }: FakeAccount) => vault.loadSession(sessionKeyV2(HELSINKI, username));
+const homework = async (access: WilmaAccess) => json(await access.homework({ student: "Aino" }));
+
+afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.mocked(tryLogin).mockReset();
   vi.mocked(tryLogin).mockImplementation(async () => {
@@ -416,11 +459,72 @@ describe("Forget", () => {
   });
 
   it("isn't undone by a tool call saving its Wilma session afterwards", async () => {
-    const { vault } = setup();
+    const { vault, storage } = setup();
     await vault.saveLogin(LOGIN, "{}", false);
     await vault.forgetLogin();
-    await vault.saveSession('{"cookies":["from a tool call in flight"]}');
-    expect(await vault.loadSession()).toBeNull();
+    await vault.saveSession(sessionKeyV2(LOGIN.baseUrl, LOGIN.username), '{"cookies":["from a tool call in flight"]}');
+    expect(await storage.get("session")).toBeUndefined();
+  });
+});
+
+describe("another Wilma account saved while a tool call uses the old one", () => {
+  it("keeps the new account's session when the call's own login comes in late", async () => {
+    const [liisa, matti] = [{ username: "liisa-1", password: "pw-l" }, { username: "matti-1", password: "pw-m" }];
+    const { env, vault, wilma, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    wilma.endSessions();
+    const login = hold("POST /login");
+    const call = withAccess(env, ORIGIN, homework);
+    await login.arrived;
+    const session = await signIn(vault, matti);
+    login.go();
+    expect((await call).isError).toBeFalsy();
+    expect(wilma.accepted.at(-1)?.username).toBe(liisa.username);
+    expect(await savedSession(vault, matti)).toBe(session);
+  });
+
+  it("saves the late login's session when the owner logged in to the same account again", async () => {
+    const parent = { username: "parent-1", password: "pw-1" };
+    const { env, vault, wilma, hold } = atWilma(parent);
+    await signIn(vault, parent);
+    wilma.endSessions();
+    const login = hold("POST /login");
+    const call = withAccess(env, ORIGIN, homework);
+    await login.arrived;
+    await signIn(vault, parent);
+    login.go();
+    expect((await call).isError).toBeFalsy();
+    // The call's login ended the one the owner had just made
+    expect(await savedSession(vault, parent)).toContain(`"${wilma.live[0]}"`);
+  });
+
+  it("lets the call go on only as the account it started with", async () => {
+    const [liisa, matti] = [{ username: "liisa-2", password: "pw-l" }, { username: "matti-2", password: "pw-m" }];
+    const { env, vault, wilma, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    wilma.endSessions();
+    const firstRead = hold("GET /api/v1/accounts/me/roles");
+    const call = withAccess(env, ORIGIN, homework);
+    await firstRead.arrived;
+    await signIn(vault, matti);
+    const [mattis] = wilma.live;
+    wilma.requests.length = 0;
+    firstRead.go();
+    expect((await call).isError).toBeFalsy();
+    expect(wilma.requests.filter((r) => r.headers.cookie?.includes(mattis))).toEqual([]);
+  });
+
+  it("keeps the new account's session when the old one's logout ends late", async () => {
+    const [liisa, matti] = [{ username: "liisa-3", password: "pw-l" }, { username: "matti-3", password: "pw-m" }];
+    const { env, vault, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    const ending = hold("POST /logout");
+    const out = logout(env);
+    await ending.arrived;
+    const session = await signIn(vault, matti);
+    ending.go();
+    expect(await out).toBe(true);
+    expect(await savedSession(vault, matti)).toBe(session);
   });
 });
 

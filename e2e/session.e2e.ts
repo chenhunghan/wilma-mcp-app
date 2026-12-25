@@ -28,5 +28,5 @@ test("the saved Wilma session is continued by calls made together, and replaced 
   wilma.endSessions();
   expect(await homework()).toContain("s. 42 teht. 1–4 (101)");
   const [renewed] = wilma.live;
-  await expect.poll(() => server.savedSession(), "a later request's login is saved").toContain(`"${renewed}"`);
+  await expect.poll(() => server.savedSession(PARENT.username), "a later request's login is saved").toContain(`"${renewed}"`);
 });

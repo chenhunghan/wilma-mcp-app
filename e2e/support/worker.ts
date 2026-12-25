@@ -10,6 +10,8 @@ import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { unstable_readConfig } from "wrangler";
+import { sessionKeyV2 } from "../../src/vendor/wilmai/session-keys.js";
+import { WILMA_HOST } from "./fake-wilma.js";
 
 export const ROOT = resolve(import.meta.dirname, "../..");
 export const BUNDLE_DIR = join(ROOT, ".wrangler", "e2e-bundle");
@@ -25,16 +27,16 @@ export function bundleWorker(): void {
   );
 }
 
-/** Env["VAULT"], without src/, which needs the Workers types */
+/** Env["VAULT"], without the vault's own type, which needs the Workers types */
 interface Vaults {
   idFromName(name: string): unknown;
-  get(id: unknown): { loadSession(): Promise<string | null> };
+  get(id: unknown): { loadSession(account: string): Promise<string | null> };
 }
 
 export interface LocalWorker {
   url: URL;
-  /** The Wilma session the vault keeps, as the client library saved it */
-  savedSession(): Promise<string | null>;
+  /** The Wilma session the vault keeps for this username, as the client library saved it */
+  savedSession(username: string): Promise<string | null>;
   dispose(): Promise<void>;
 }
 
@@ -69,7 +71,7 @@ export async function startWorker(outbound: (request: Request) => Promise<Respon
   const vaults = (await mf.getDurableObjectNamespace("VAULT")) as unknown as Vaults;
   return {
     url: new URL(url.href),
-    savedSession: () => vaults.get(vaults.idFromName("owner")).loadSession(),
+    savedSession: (username) => vaults.get(vaults.idFromName("owner")).loadSession(sessionKeyV2(`https://${WILMA_HOST}`, username)),
     dispose: () => mf.dispose(),
   };
 }

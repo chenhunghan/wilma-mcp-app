@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
+import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
 
 function memoryStorage(): VaultStorage & { raw: Map<string, unknown>; rowsListed: number } {
   const raw = new Map<string, unknown>();
@@ -33,14 +34,15 @@ describe("Vault", () => {
       expect(JSON.stringify(value)).not.toContain("GEZDGNBV");
     }
     expect((await vault.loadLogin())?.password).toBe("hunter2");
-    expect(await vault.loadSession()).toBe('{"cookies":[]}');
+    expect(await vault.loadSession(sessionKeyV2(login.baseUrl, login.username))).toBe('{"cookies":[]}');
     const info = await vault.loginInfo();
     expect(info).toMatchObject({ baseUrl: login.baseUrl, username: login.username, twoStep: "key" });
     expect(JSON.stringify(info)).not.toContain("hunter2");
   });
 
   it("bumps the login version on save and clear, and clear drops the session", async () => {
-    const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
+    const storage = memoryStorage();
+    const vault = new Vault(storage, { encryptionKey: KEY });
     const v0 = await vault.loginVersion();
     await vault.saveLogin(login, "s", false);
     expect(await vault.loginVersion()).toBe(v0 + 1);
@@ -48,7 +50,7 @@ describe("Vault", () => {
     await vault.clearLogin();
     expect(await vault.loginVersion()).toBe(v0 + 2);
     expect(await vault.loadLogin()).toBeNull();
-    expect(await vault.loadSession()).toBeNull();
+    expect(storage.raw.has("session")).toBe(false);
   });
 
   it("keeps a login sealed under another key, so the old key recovers it", async () => {

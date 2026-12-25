@@ -31,7 +31,7 @@ import {
 } from "./vendor/wilmai/agent-data.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
 import { MaybeSentError } from "./writes.js";
-import type { SessionKeys } from "./vendor/wilmai/session-keys.js";
+import { keychainLoginKeys, type SessionKeys } from "./vendor/wilmai/session-keys.js";
 
 /** Thrown from the MFA callback when no authenticator key is saved; becomes a sign-in link. */
 export class CodeNeededError extends Error {
@@ -74,16 +74,16 @@ export function useWorker(env: Env): VaultStub {
   setDefaultTransport(workersTransport(allowedColos(env)));
   setExternalFetcher((url) => fetchExternalFile(env, url));
   useSessionStore({
-    load: () => vaultOf(env).loadSession(),
-    save: (_key, state) => vaultOf(env).saveSession(state),
-    remove: () => vaultOf(env).removeSession(),
+    load: (account) => vaultOf(env).loadSession(account),
+    save: (account, state) => vaultOf(env).saveSession(account, state),
+    remove: (account) => vaultOf(env).removeSession(account),
   });
   return vaultOf(env);
 }
 
-/** One login, so one session label; the pool key changes with each saved login. */
-function keysFor(version: number): SessionKeys {
-  return { sessionKey: "owner", poolKey: `owner|${version}` };
+/** The session is the account's, for the vault to check; the pool key changes with each saved login. */
+function keysFor(login: WilmaLogin, version: number): SessionKeys {
+  return keychainLoginKeys(login.baseUrl, login.username, String(version));
 }
 
 function profileOf(login: WilmaLogin): WilmaProfile {
@@ -176,7 +176,7 @@ export function toolAccount(env: Env, login: WilmaLogin, version: number): Acces
       if (!turn.ok) throw new CredentialsUnavailableError(TOOL_LOGIN_REFUSED[turn.reason], { reason: turn.reason });
       return login.password;
     },
-    keys: keysFor(version),
+    keys: keysFor(login, version),
     mfa: mfaFor(login),
     label: login.label ?? null,
   };
@@ -224,7 +224,7 @@ export async function logout(env: Env): Promise<boolean> {
   const vault = useWorker(env);
   const { login, version } = await vault.loginWithVersion();
   if (!login) return false;
-  return logoutSession(profileOf(login), keysFor(version));
+  return logoutSession(profileOf(login), keysFor(login, version));
 }
 
 export type LoginAttempt =
