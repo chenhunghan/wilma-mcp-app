@@ -19,7 +19,7 @@
  * logout on the page after the form as "nothing was sent", and any unknown
  * answer to a code as a wrong code.
  */
-import { NetworkError, type WilmaTransport } from "@wilm-ai/wilma-client/core";
+import { NetworkError, wrapNetworkError, type WilmaTransport } from "@wilm-ai/wilma-client/core";
 import { GivenUpError, callSignal, formSent } from "./call.js";
 
 export class OutsideFinlandError extends Error {
@@ -33,9 +33,14 @@ export class OutsideFinlandError extends Error {
 
 /** A NetworkError, because the library tries to log in again after any other. */
 export class LoginUnclearError extends NetworkError {
-  constructor(readonly status: number) {
-    super(`Wilma didn't say yes or no to the login (HTTP ${status})`);
+  /** `status`: none when the connection was lost */
+  constructor(readonly status?: number, cause?: Error) {
+    super(cause?.message ?? `Wilma didn't say yes or no to the login (HTTP ${status})`, { cause });
     this.name = "LoginUnclearError";
+  }
+  /** An outage or a lost connection, likely short, and not Wilma asking for fewer tries */
+  get outage(): boolean {
+    return this.status === undefined || this.status >= 500;
   }
 }
 
@@ -51,9 +56,8 @@ const isCode = (method: string, url: string): boolean => method === "POST" && ne
 
 const isPassword = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname === "/login";
 
-/** Wilma's yes or no to a code, as the client reads it. A rate limit, a maintenance page or an error is neither. */
-function answersCode(status: number, text: string): boolean {
-  if (status === 429 || status >= 500) return false;
+/** Wilma's yes or no to a code, as the client reads it. A maintenance page or an error is neither. */
+function answersCode(text: string): boolean {
   try {
     const data = JSON.parse(text) as { payload?: { success?: unknown }; success?: unknown } | null;
     return typeof (data?.payload?.success ?? data?.success) === "boolean";
@@ -72,13 +76,17 @@ function loggedOut({ status, headers }: Response, url: string): boolean {
 export function workersTransport(allowed: Set<string>): WilmaTransport {
   return async (req) => {
     if (isForm(req.method, req.url) && callSignal()?.aborted) throw new GivenUpError();
+    const isLogin = isPassword(req.method, req.url) || isCode(req.method, req.url);
+    const lost = (err: unknown): never => {
+      throw isLogin ? new LoginUnclearError(undefined, wrapNetworkError(err, req.url) as Error) : err;
+    };
     const resp = await fetch(req.url, {
       method: req.method,
       headers: req.headers,
       body: req.body,
       signal: req.signal,
       redirect: "manual",
-    });
+    }).catch(lost);
     const colo = rayColo(resp.headers.get("cf-ray"));
     if (colo && allowed.size && !allowed.has(colo)) {
       await resp.body?.cancel();
@@ -86,14 +94,14 @@ export function workersTransport(allowed: Set<string>): WilmaTransport {
     }
     const sent = isForm(req.method, req.url) && formSent();
     if (sent) sent.taken = !loggedOut(resp, req.url);
-    if (resp.status === 429 && isPassword(req.method, req.url)) {
+    if ((resp.status === 429 || resp.status >= 500) && isLogin) {
       await resp.body?.cancel();
       throw new LoginUnclearError(resp.status);
     }
     let body: string | typeof resp.body = resp.body;
     if (isCode(req.method, req.url)) {
-      body = await resp.text();
-      if (!answersCode(resp.status, body)) throw new LoginUnclearError(resp.status);
+      body = await resp.text().catch(lost);
+      if (!answersCode(body)) throw new LoginUnclearError(resp.status);
     }
     return {
       status: resp.status,

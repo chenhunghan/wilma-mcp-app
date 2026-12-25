@@ -92,7 +92,9 @@ describe("Vault", () => {
   it("pauses tool logins for the login whose code got an unclear answer, not for a newer one", async () => {
     let now = 1_000_000;
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
-    await vault.pauseToolLogins(1);
+    await vault.pauseToolLogins(1, LIMITS.loginPauseMs);
+    // A shorter one doesn't end it
+    await vault.pauseToolLogins(1, LIMITS.toolLoginMs);
     now += 60_000;
     expect(await vault.claimToolLogin(1)).toEqual({ ok: false, reason: "login-paused", retryAfterMs: LIMITS.loginPauseMs - 60_000 });
     expect(await vault.claimToolLogin(2)).toEqual({ ok: true });

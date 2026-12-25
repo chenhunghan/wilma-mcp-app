@@ -288,7 +288,7 @@ function loginError(err: unknown, inMfa: boolean, withKey: boolean): Problem {
   const away = outsideFinland(err);
   if (away) return { elsewhere: `This school's Wilma doesn't answer your server right now. Try again in a few minutes. (${away.colo})` };
   const unclear = loginUnclear(err);
-  if (unclear) return { elsewhere: `Wilma gave an unexpected answer. Try again in a few minutes. (HTTP ${unclear.status})` };
+  if (unclear?.status) return { elsewhere: `Wilma gave an unexpected answer. Try again in a few minutes. (HTTP ${unclear.status})` };
   if (err instanceof LoginBlockedError) {
     return { elsewhere: "This school's Wilma doesn't let your server in. Your password wasn't sent." };
   }

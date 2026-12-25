@@ -55,8 +55,8 @@ export class WilmaVault extends DurableObject<Env> {
   loginUnreadable() {
     return this.vault.loginUnreadable();
   }
-  pauseToolLogins(version: number) {
-    return this.vault.pauseToolLogins(version);
+  pauseToolLogins(version: number, ms: number) {
+    return this.vault.pauseToolLogins(version, ms);
   }
 
   markLoginRejected(version: number) {

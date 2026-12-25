@@ -689,26 +689,65 @@ describe("a call given up before its form was sent", () => {
   });
 });
 
-describe("a password that Wilma answers with 429", () => {
-  it("keeps the login, and is tried again only after a pause; a 503 pauses nothing", async () => {
-    const parent = { username: "limited", password: "pw-1" };
+describe("a password that Wilma gives no yes or no to", () => {
+  /** A login to a Wilma whose answers to the password the test decides. `warm`: this place has logged in before, so its client has the password. */
+  async function failing(username: string, warm: boolean) {
+    const parent = { username, password: "pw-1" };
+    const at = { ...atWilma(parent), tried: 0, answer: undefined as (() => Response) | undefined };
+    await signIn(at.vault, parent);
+    at.wilma.endSessions();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (init.method !== "POST" || !url.endsWith("/login")) return at.wilma.fetch(new Request(url, init));
+      at.tried++;
+      return at.answer?.() ?? at.wilma.fetch(new Request(url, init));
+    });
+    if (warm) {
+      expect((await withAccess(at.env, ORIGIN, homework)).isError).toBeFalsy();
+      at.wilma.endSessions();
+      at.tried = 0;
+    }
+    return { ...at, state: at, ask: async () => JSON.stringify(await withAccess(at.env, ORIGIN, homework)) };
+  }
+  const page = (status: number) => () => new Response("<html>Huoltokatko</html>", { status });
+  const lost = () => {
+    throw new TypeError("fetch failed");
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ["429", page(429), LIMITS.loginPauseMs, "in 10 minutes"],
+    ["503", page(503), LIMITS.toolLoginMs, "in 30 seconds"],
+    ["a lost connection", lost, LIMITS.toolLoginMs, "in 30 seconds"],
+  ])("is sent once by three calls in a row, and again after a while: %s", async (kind, answer, pause, says) => {
+    for (const warm of [false, true]) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { state, vault, ask } = await failing(`unclear ${kind} ${warm}`, warm);
+      state.answer = answer;
+      expect(await ask()).toContain(`try it again ${says}`);
+      for (let call = 0; call < 2; call++) expect(await ask()).toContain("Don't retry before");
+      expect(state.tried, warm ? "a client that has the password" : "a new client").toBe(1);
+      expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+      state.answer = undefined;
+      vi.setSystemTime(Date.now() + pause);
+      expect(await ask()).toContain("teht.");
+      expect(state.tried).toBe(2);
+    }
+  });
+
+  it("isn't asked for after a 503 on an ordinary page: the session goes on", async () => {
+    const parent = { username: "ordinary", password: "pw-1" };
     const { env, vault, wilma } = atWilma(parent);
     await signIn(vault, parent);
-    wilma.endSessions();
-    let tried = 0;
-    let status = 503;
-    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (init.method !== "POST" || !url.endsWith("/login")) return wilma.fetch(new Request(url, init));
-      tried++;
-      return new Response("<html>Huoltokatko</html>", { status });
-    });
-    expect(JSON.stringify(await withAccess(env, ORIGIN, homework))).not.toContain("in 10 minutes");
-    status = 429;
-    tried = 0;
-    for (let call = 0; call < 3; call++) expect(JSON.stringify(await withAccess(env, ORIGIN, homework))).toContain("try it again in 10 minutes");
-    expect(tried).toBe(1);
-    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
-    expect(await vault.claimToolLogin(await vault.loginVersion())).toMatchObject({ reason: "login-paused" });
+    const ask = () => withAccess(env, ORIGIN, homework);
+    expect((await ask()).isError).toBeFalsy();
+    const loads = vi.spyOn(vault, "loadSession");
+    const tried = wilma.passwordsTried;
+    vi.stubGlobal("fetch", async () => page(503)());
+    expect((await ask()).isError).toBe(true);
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => wilma.fetch(new Request(url, init)));
+    expect((await ask()).isError).toBeFalsy();
+    expect(wilma.passwordsTried).toBe(tried);
+    expect(loads, "the same client").not.toHaveBeenCalled();
   });
 });
 
@@ -868,6 +907,8 @@ describe("two-step codes from the saved setup key", () => {
     at.answerLost = true;
     expect((await lost).answer.isError).toBe(true);
     at.answerLost = false;
+    expect(JSON.stringify((await asks(at)).answer)).toContain("Don't retry before");
+    vi.setSystemTime(Date.now() + LIMITS.toolLoginMs);
     expect((await asks(at)).answer.isError).toBeFalsy();
     expect(at.sent).toEqual([false, true, true]);
     expect(await rejected(at.vault)).toBe(false);
@@ -882,7 +923,6 @@ describe("two-step codes from the saved setup key", () => {
   const UNCLEAR: [string, () => Response][] = [
     ["a web page, 200", webPage(200)],
     ["a web page, 403", webPage(403)],
-    ["a web page, 503", webPage(503)],
     ["JSON, 429", () => Response.json({ error: "Too many requests" }, { status: 429 })],
     ["JSON with a no, 429", () => Response.json({ success: false }, { status: 429 })],
     ["JSON without a yes or no", () => Response.json({ message: "?" })],
@@ -901,6 +941,18 @@ describe("two-step codes from the saved setup key", () => {
     expect(await rejected(at.vault)).toBe(false);
     worksAgain();
     vi.setSystemTime(Date.now() + LIMITS.loginPauseMs);
+    expect((await asks(at)).answer.isError).toBeFalsy();
+  });
+
+  it("tries again after 30 seconds when Wilma was away at the code", async () => {
+    const { answer: at } = await answered(withKey("key-10"));
+    const tried = at.wilma.passwordsTried;
+    const worksAgain = answersCodeWith(webPage(503));
+    expect(JSON.stringify((await asks(at)).answer)).toContain("try it again in 30 seconds");
+    expect(JSON.stringify((await asks(at)).answer)).toContain("Don't retry before");
+    expect(at.wilma.passwordsTried - tried).toBe(1);
+    worksAgain();
+    vi.setSystemTime(Date.now() + LIMITS.toolLoginMs);
     expect((await asks(at)).answer.isError).toBeFalsy();
   });
 

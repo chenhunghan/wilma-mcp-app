@@ -24,7 +24,7 @@ import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
 import { CODE_MS, totpCode } from "./totp.js";
-import { loginUnclear, outsideFinland, workersTransport } from "./transport.js";
+import { loginUnclear, outsideFinland, workersTransport, type LoginUnclearError } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
   WilmaAccess,
@@ -242,7 +242,7 @@ export async function withAccess(
     if (loginRefused(cause)) await vault.markLoginRejected(version);
     const unclear = loginUnclear(err);
     if (unclear) {
-      await vault.pauseToolLogins(version);
+      await vault.pauseToolLogins(version, pauseAfter(unclear));
       // This client has the password now; a new one asks for it, and is told of the pause
       dropPooledSession(account.keys!);
     }
@@ -294,14 +294,18 @@ const TOOL_LOGIN_REFUSED = {
   "login-rejected": "Wilma rejected the saved login (the password may have changed), so this server stopped using it.",
 } as const;
 
+/** After an outage, as long as a login's turn: the client that tried may have taken none. */
+const pauseAfter = (unclear: LoginUnclearError): number => (unclear.outage ? LIMITS.toolLoginMs : LIMITS.loginPauseMs);
+
 const pausedFor = (ms: number): string =>
-  `Wilma didn't say yes or no to this server's last login. That's likely a problem at Wilma: the login is still saved, and this server can try it again in ${Math.ceil(ms / 60_000)} minutes. Don't retry before.`;
+  `Wilma didn't say yes or no to this server's last login. That's likely a problem at Wilma or in the connection: the login is still saved, and this server can try it again in ${ms > 60_000 ? `${Math.ceil(ms / 60_000)} minutes` : `${Math.ceil(ms / 1000)} seconds`}. Don't retry before.`;
 
 export async function errorAnswer(env: Env, origin: string, err: unknown): Promise<CallToolResult> {
   const away = outsideFinland(err);
   if (away) return textResult(away.message, true);
   if (err instanceof CredentialsUnavailableError && (err.reason === "login-busy" || err.reason === "login-paused")) return textResult(err.message, true);
-  if (loginUnclear(err)) return textResult(pausedFor(LIMITS.loginPauseMs), true);
+  const unclear = loginUnclear(err);
+  if (unclear) return textResult(pausedFor(pauseAfter(unclear)), true);
   if (err instanceof CodeNeededError || err instanceof MfaRequiredError) {
     return signInAnswer(
       env,

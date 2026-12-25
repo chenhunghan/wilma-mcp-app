@@ -403,10 +403,15 @@ export class Vault {
 
   /**
    * Wilma's answer to this saved login's two-step code was unclear, or it asked
-   * for fewer logins: the login is kept, but not tried again at every call.
+   * for fewer logins, or was away: the login is kept, but not tried again at
+   * every call. A pause that lasts longer already stays.
    */
-  async pauseToolLogins(version: number): Promise<void> {
-    await this.storage.put("login-pause", { version, until: this.now() + LIMITS.loginPauseMs });
+  pauseToolLogins(version: number, ms: number): Promise<void> {
+    return this.serial(async () => {
+      const held = await this.storage.get<{ version: number; until: number }>("login-pause");
+      const until = this.now() + ms;
+      if (held?.version !== version || held.until < until) await this.storage.put("login-pause", { version, until });
+    });
   }
 
   /**
