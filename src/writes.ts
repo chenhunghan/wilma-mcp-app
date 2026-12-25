@@ -8,7 +8,7 @@
 import { AuthenticationError, SessionEndedError } from "@wilm-ai/wilma-client/core";
 import { NotOfferedError, WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { callSignal } from "./call.js";
+import { GivenUpError } from "./call.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
 
 export const NOTHING_SENT = "Nothing was sent to Wilma.";
@@ -63,16 +63,14 @@ export class MaybeSentError extends Error {
 }
 
 /**
- * Runs one send, unless the assistant has given the call up. Errors that say
- * nothing reached Wilma pass through; any other becomes MaybeSentError, so the
- * answer never invites a second send.
+ * Runs one send. Errors that say nothing reached Wilma pass through; any
+ * other becomes MaybeSentError, so the answer never invites a second send.
  */
 export async function sendOnce<T>(send: () => Promise<T>): Promise<T> {
-  if (callSignal()?.aborted) throw new Error(`The call was given up. ${NOTHING_SENT}`);
   try {
     return await send();
   } catch (err) {
-    if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError) throw err;
+    if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError || err instanceof GivenUpError) throw err;
     // The library says "nothing was sent" only when the session ended before the form was posted.
     if (err instanceof SessionEndedError && /nothing was sent/i.test(err.message)) throw err;
     throw new MaybeSentError(err);

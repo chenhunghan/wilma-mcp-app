@@ -7,3 +7,11 @@ export const duringCall = <T>(signal: AbortSignal, run: () => T): T => call.run(
 
 /** Aborts when the assistant gives the call up. It's the same one all through a call. */
 export const callSignal = (): AbortSignal | undefined => call.getStore();
+
+/** The assistant gave the call up before its form was sent. */
+export class GivenUpError extends Error {
+  constructor() {
+    super("The call was given up. Nothing was sent to Wilma.");
+    this.name = "GivenUpError";
+  }
+}

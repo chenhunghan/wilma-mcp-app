@@ -7,11 +7,15 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { AuthenticationError, WilmaClient } from "@wilm-ai/wilma-client/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { day } from "../e2e/support/fake-school.js";
 import { FakeWilma, type FakeAccount } from "../e2e/support/fake-wilma.js";
+import { reportAbsenceWith } from "../src/absence.js";
 import { handleAuthorize } from "../src/authorize.js";
+import { answerInvitationWith } from "../src/booking.js";
 import { duringCall } from "../src/call.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
+import { sendMessageWith, sendReplyWith } from "../src/messaging.js";
 import { createServer } from "../src/server.js";
 import { handleSignInLink } from "../src/signin.js";
 import { createSignInLink } from "../src/signin-link.js";
@@ -604,6 +608,44 @@ describe("a login refused while a send is confirmed", () => {
     const text = (result.content as { text: string }[])[0].text;
     expect(text).toMatch(/may have gone through: don't send it again. Check Wilma\..*refused the saved login/);
     expect(text).not.toMatch(/try again/i);
+  });
+});
+
+describe("a call given up before its form was sent", () => {
+  const student = "Aino";
+  const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
+    "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),
+    "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
+    "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
+    "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
+    "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
+  };
+
+  it.each(Object.keys(FORMS))("doesn't send %s, whatever Wilma was asked for at that moment", async (form) => {
+    /** The assistant gives the call up while Wilma answers its nth request. */
+    async function givenUpAt(nth: number) {
+      const parent = { username: `${form} ${nth}`, password: "pw-1" };
+      const { env, vault, wilma } = atWilma(parent);
+      await signIn(vault, parent);
+      const before = wilma.requests.length;
+      const givingUp = new AbortController();
+      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+        const answer = wilma.fetch(new Request(url, init));
+        if (wilma.requests.length === before + nth) givingUp.abort();
+        return answer;
+      });
+      const { content } = await duringCall(givingUp.signal, () => withAccess(env, ORIGIN, FORMS[form]));
+      return { answer: (content as { text: string }[])[0].text, sent: wilma.school.sent.length, methods: wilma.requests.slice(before).map((r) => r.method) };
+    }
+    const reads = (await givenUpAt(0)).methods.indexOf("POST");
+    expect(reads).toBeGreaterThan(0);
+    for (let nth = 1; nth <= reads; nth++) {
+      const { answer, sent } = await givenUpAt(nth);
+      expect(sent, `given up at request ${nth} of ${reads}`).toBe(0);
+      expect(answer).toContain("Nothing was sent to Wilma");
+    }
+    // Too late: Wilma has it
+    expect(await givenUpAt(reads + 1)).toMatchObject({ sent: 1, answer: expect.stringContaining('"done":true') });
   });
 });
 

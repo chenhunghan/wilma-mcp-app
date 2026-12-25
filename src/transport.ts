@@ -11,8 +11,13 @@
  * ends in the data center that handled it, e.g. "-HEL") is checked, and a
  * reply through any other data center is refused before the client sees it.
  * Wilmas not behind Cloudflare send no `cf-ray` and aren't checked.
+ *
+ * It's also the last place to stop a form (a message, an answer, an absence
+ * report) once the assistant has given the call up: the client reads Wilma
+ * again after it's told to send one.
  */
 import type { WilmaTransport } from "@wilm-ai/wilma-client/core";
+import { GivenUpError, callSignal } from "./call.js";
 
 export class OutsideFinlandError extends Error {
   constructor(readonly colo: string) {
@@ -28,8 +33,12 @@ export function rayColo(ray: string | null): string | null {
   return /-([A-Z]{3})$/.exec(ray ?? "")?.[1] ?? null;
 }
 
+/** Forms are sent from a child's own pages. A login and a logout aren't: a call that's given up finishes those. */
+const isForm = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname.startsWith("/!");
+
 export function workersTransport(allowed: Set<string>): WilmaTransport {
   return async (req) => {
+    if (isForm(req.method, req.url) && callSignal()?.aborted) throw new GivenUpError();
     const resp = await fetch(req.url, {
       method: req.method,
       headers: req.headers,
