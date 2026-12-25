@@ -448,13 +448,14 @@ describe("one sign-in on /authorize", () => {
     expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
   });
 
-  it("tells the second click on Log in, the one the browser shows, how to go on", async () => {
+  it("tells the click on Log in that came too late, which the browser may show, how to go on", async () => {
     const { env, completeAuthorization } = setup();
     const page = await atWilmaStep(env);
-    const [first, second] = await Promise.all([1, 2].map(() => handleAuthorize(post("/authorize", page, WILMA), env)));
+    // Either of the two can finish first
+    const [done, late] = (await Promise.all([1, 2].map(() => handleAuthorize(post("/authorize", page, WILMA), env)))).sort((a, b) => a.status - b.status);
     expect(completeAuthorization).toHaveBeenCalledTimes(1);
-    expect([first.status, second.status]).toEqual([200, 409]);
-    expect(await second.text()).toContain("connect again if it isn");
+    expect([done.status, late.status]).toEqual([200, 409]);
+    expect(await late.text()).toContain("connect again if it isn");
   });
 });
 
