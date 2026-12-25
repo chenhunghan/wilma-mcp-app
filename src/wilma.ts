@@ -100,7 +100,8 @@ function profileOf(login: WilmaLogin): WilmaProfile {
  * next: at most 30 seconds, half of what an MCP client gives a call unless
  * told otherwise. The library starts another login when one fails. If the code
  * that was waited for is refused too, that login sends it again rather than
- * wait once more, so that a wrong key is found out within the same call.
+ * wait once more, so that a wrong key is found out within the same call. When
+ * Wilma was so slow that the next code has begun and been sent as well, it stops.
  */
 function mfaFor(env: Env, login: WilmaLogin, version: number): () => Promise<string> {
   const key = login.totpSecret;
@@ -112,7 +113,9 @@ function mfaFor(env: Env, login: WilmaLogin, version: number): () => Promise<str
   let awaited: { step: number; call?: AbortSignal } | undefined;
   return async () => {
     let code = await vaultOf(env).claimCode(version);
-    if (!code.ok && !(awaited?.step === code.step && awaited.call === callSignal())) {
+    const waitedFor = awaited?.call === callSignal() ? awaited?.step : undefined;
+    if (!code.ok && code.step !== waitedFor) {
+      if (waitedFor !== undefined) throw loginStopped();
       await nextCode(code.retryAfterMs);
       code = await vaultOf(env).claimCode(version);
       if (!code.ok) throw loginStopped();

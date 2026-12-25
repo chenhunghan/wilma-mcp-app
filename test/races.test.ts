@@ -790,6 +790,22 @@ describe("two-step codes from the saved setup key", () => {
     expect(await rejected(at.vault)).toBe(true);
   });
 
+  it("waits once in a call, also when a slow Wilma refuses the code after the next one has begun", async () => {
+    const { answer: at } = await answered(withKey("key-7"));
+    at.keyChanged = true;
+    const wilma = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (at.sent.length > 1) await new Promise((resolve) => setTimeout(resolve, 8_000));
+      return wilma(url, init);
+    });
+    expect(JSON.stringify((await asks(at)).answer)).toContain("Try again in a few seconds");
+    expect(at.sent).toEqual([false, false, false]);
+    // It may have been the slowness: the login is kept, and the next call waits anew
+    expect(await rejected(at.vault)).toBe(false);
+    at.keyChanged = false;
+    expect((await asks(at)).answer.isError).toBeFalsy();
+  });
+
   it("keeps the login's turn while it waits, however late it began", async () => {
     let now = START - 2_000;
     const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
