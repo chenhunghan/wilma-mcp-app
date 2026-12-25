@@ -16,7 +16,8 @@ nothing can't pass.
 
 Known and accepted (not modelled as rules):
 - A tool-login turn lasts 30 s: a Wilma login stalled past that lets one more
-  call try a password Wilma is about to refuse.
+  call try a password Wilma is about to refuse. So does one that Cloudflare
+  ends, 30 s after the assistant gave the call up.
 - Where the server has logged in before, its client keeps the password and
   takes no turn: after a change of password in Wilma, calls at the same time
   can try the old one once in each such place, besides the one with the turn.

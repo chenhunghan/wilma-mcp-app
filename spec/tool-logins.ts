@@ -12,12 +12,14 @@
 // keeps the password and takes no turn (README.md, accepted): c3 comes to one
 // that has login 1's. Two-step codes are in two-step-codes.ts. Race tests:
 // "the saved login and its version", "tool logins", "a login refused while a
-// send is confirmed", "a logout from Wilma while a tool call runs".
+// send is confirmed", "a logout from Wilma while a tool call runs"; and
+// e2e/session.e2e.ts "doesn't get a refused password tried again".
 const BROKEN_TWO_READS = false;  // login and version read in two steps
 const BROKEN_NO_TURNS = false;   // every call logs in, no claimToolLogin
 const BROKEN_ONE_TURN = false;   // one turn record for all versions: a newer login's turn frees an older one's
 const BROKEN_NO_REJECT_RECHECK = false; // claimToolLogin doesn't look at the rejected flag
 const BROKEN_SWALLOW_WRAPPED = false; // a refusal while confirming a send is answered by the tool, never reaching withAccess
+const BROKEN_GIVEN_UP_ENDS = false; // a call that the assistant gives up ends at once, its refusal not flagged
 const BROKEN_LOGOUT_IS_REFUSAL = false; // the error of a call whose client was logged out is flagged too
 type Call = "c1" | "c2" | "c3";
 let loginId = 1; let version = 1; let rejected = 0; let saved = false;
@@ -58,6 +60,11 @@ export const flag = (c: Call) => {
 };
 export const toolAnswersWrapped = (c: Call) => {
   if (!BROKEN_SWALLOW_WRAPPED || pc[c] !== 3 || !wrapped[c]) return;
+  if (rejected !== gotVersion[c]) refusalUnrecorded = true;
+  pc = { ...pc, [c]: 4 };
+};
+export const givenUp = (c: Call) => { // else it goes on, and flags it (src/server.ts createServer, `finish`)
+  if (!BROKEN_GIVEN_UP_ENDS || pc[c] !== 3) return;
   if (rejected !== gotVersion[c]) refusalUnrecorded = true;
   pc = { ...pc, [c]: 4 };
 };

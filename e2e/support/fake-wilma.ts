@@ -26,6 +26,7 @@ export class FakeWilma {
   held?: Promise<void>;
   /** Logins Wilma accepted: the password step and, for two-step accounts, the code */
   readonly accepted: { username: string; password: string; otp?: string }[] = [];
+  private holds = new Map<string, { arrive: () => void; released: Promise<void> }>();
   private tokens = new Set<string>();
   /** Session id → state: "mfa" until the code is checked, then "active" */
   private sessions = new Map<string, { state: "mfa" | "active"; username: string; formkey?: string }>();
@@ -43,6 +44,23 @@ export class FakeWilma {
     return [...this.sessions].filter(([, s]) => s.state === "active").map(([sid]) => sid);
   }
 
+  /** The next such request ("POST /login") is answered only when the test says so. */
+  readonly hold = (route: string): { arrived: Promise<void>; go: () => void } => {
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    const arrived = new Promise<void>((arrive) => this.holds.set(route, { arrive, released }));
+    return { arrived, go };
+  };
+
+  /** How often a password was tried, right or wrong */
+  get passwordsTried(): number {
+    return this.requests.filter((r) => r.method === "POST" && r.path === "/login").length;
+  }
+
+  changePassword(username: string, password: string): void {
+    this.accounts = this.accounts.map((a) => (a.username === username ? { ...a, password } : a));
+  }
+
   /** Ends every session, as Wilma does when the account logs in somewhere else */
   endSessions(): void {
     this.sessions.clear();
@@ -58,10 +76,13 @@ export class FakeWilma {
   readonly fetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search, headers: Object.fromEntries(request.headers) });
-    await this.held;
+    const route = `${request.method} ${url.pathname}`;
+    const hold = this.holds.get(route);
+    this.holds.delete(route);
+    hold?.arrive();
+    await (hold?.released ?? this.held);
     if (url.host === FILES_HOST) return FakeSchool.files(request);
     if (url.host !== WILMA_HOST) return new Response("Not the fake Wilma", { status: 502 });
-    const route = `${request.method} ${url.pathname}`;
     const sid = /(?:^|;\s*)Wilma2SID=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
     const session = sid ? this.sessions.get(sid) : undefined;
 

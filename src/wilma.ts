@@ -5,7 +5,6 @@
  * from the saved authenticator key; without one, a person has to give the
  * code on a sign-in page.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import {
   AuthenticationError,
   CredentialsUnavailableError,
@@ -19,6 +18,7 @@ import {
   type WilmaProfile,
 } from "@wilm-ai/wilma-client/core";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { callSignal } from "./call.js";
 import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
@@ -27,6 +27,7 @@ import { outsideFinland, workersTransport } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
   WilmaAccess,
+  dropPooledSession,
   logoutSession,
   useSessionStore,
   type AccessAccount,
@@ -92,10 +93,6 @@ function profileOf(login: WilmaLogin): WilmaProfile {
   return { baseUrl: login.baseUrl, username: login.username, password: login.password };
 }
 
-/** The signal of the tool call under way: it aborts when the assistant gives the call up. */
-const call = new AsyncLocalStorage<AbortSignal>();
-export const duringCall = <T>(signal: AbortSignal, run: () => T): T => call.run(signal, run);
-
 /**
  * Answers Wilma's two-step challenge with a code from the saved setup key.
  * Wilma takes a code once, so a login soon after another, or whose code Wilma
@@ -115,11 +112,11 @@ function mfaFor(env: Env, login: WilmaLogin, version: number): () => Promise<str
   let awaited: { step: number; call?: AbortSignal } | undefined;
   return async () => {
     let code = await vaultOf(env).claimCode(version);
-    if (!code.ok && !(awaited?.step === code.step && awaited.call === call.getStore())) {
+    if (!code.ok && !(awaited?.step === code.step && awaited.call === callSignal())) {
       await nextCode(code.retryAfterMs);
       code = await vaultOf(env).claimCode(version);
       if (!code.ok) throw loginStopped();
-      awaited = { step: code.step, call: call.getStore() };
+      awaited = { step: code.step, call: callSignal() };
     }
     return totpCode(key, code.step * CODE_MS);
   };
@@ -134,7 +131,7 @@ const loginStopped = () => new NetworkError(TOOL_LOGIN_REFUSED["login-busy"]);
  * would leave them a login that never ends.
  */
 function nextCode(ms: number): Promise<void> {
-  const signal = call.getStore();
+  const signal = callSignal();
   return new Promise((resolve, reject) => {
     const stop = () => {
       clearTimeout(timer);
@@ -197,9 +194,14 @@ export async function withAccess(
   if (await vault.loginRejected(version)) {
     return signInAnswer(env, origin, "Wilma rejected the saved login (the password may have changed), so this server stopped using it.");
   }
+  const account = toolAccount(env, login, version);
   try {
-    return await run(new WilmaAccess(toolAccount(env, login, version)));
+    return await run(new WilmaAccess(account));
   } catch (err) {
+    if (cutShort(err)) {
+      dropPooledSession(account.keys!);
+      return textResult(TOOL_LOGIN_REFUSED["login-busy"], true);
+    }
     // Logging in again with a refused password could get the account locked
     const cause = err instanceof MaybeSentError ? err.cause : err;
     if (loginRefused(cause)) await vault.markLoginRejected(version);
@@ -211,6 +213,13 @@ export async function withAccess(
     return errorAnswer(env, origin, err);
   }
 }
+
+/**
+ * The call shared the login of another one, whose request Cloudflare ended
+ * before Wilma had answered: a call that the assistant gave up goes on for 30
+ * seconds at most. That login never ends, so the next call needs a new client.
+ */
+const cutShort = (err: unknown): boolean => err instanceof Error && /created by a request that has since ended/i.test(err.message);
 
 /**
  * The saved login as the tool layer uses it. A saved session is continued;

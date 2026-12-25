@@ -9,6 +9,7 @@ import { AuthenticationError, WilmaClient } from "@wilm-ai/wilma-client/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeWilma, type FakeAccount } from "../e2e/support/fake-wilma.js";
 import { handleAuthorize } from "../src/authorize.js";
+import { duringCall } from "../src/call.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
 import { createServer } from "../src/server.js";
@@ -20,7 +21,7 @@ import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
 import type { WilmaAccess } from "../src/vendor/wilmai/agent-data.js";
 import { json } from "../src/vendor/wilmai/mcp-tools.js";
 import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
-import { duringCall, logout, toolAccount, tryLogin, withAccess } from "../src/wilma.js";
+import { logout, toolAccount, tryLogin, withAccess } from "../src/wilma.js";
 import { sendOnce, writeError } from "../src/writes.js";
 
 vi.mock("../src/wilma.js", async (original) => ({
@@ -122,27 +123,8 @@ async function linkAtWilmaStep(link: string, env: Env) {
 /** The vault with a fake Wilma behind fetch(). Tool calls share a client per account, so each test has accounts of its own. */
 function atWilma(...accounts: FakeAccount[]) {
   const wilma = new FakeWilma(accounts);
-  const held = new Map<string, { arrive: () => void; let: Promise<void> }>();
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const request = new Request(url, init);
-    const route = `${request.method} ${new URL(url).pathname}`;
-    const hold = held.get(route);
-    held.delete(route);
-    hold?.arrive();
-    await hold?.let;
-    return wilma.fetch(request);
-  });
-  return {
-    ...setup(),
-    wilma,
-    /** The next such request reaches Wilma only when the test says so. */
-    hold(route: string) {
-      let go!: () => void;
-      const released = new Promise<void>((r) => (go = r));
-      const arrived = new Promise<void>((arrive) => held.set(route, { arrive, let: released }));
-      return { arrived, go };
-    },
-  };
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => wilma.fetch(new Request(url, init)));
+  return { ...setup(), wilma, hold: wilma.hold };
 }
 
 /** The owner's sign-in page logs in to Wilma and saves the login. The session it saved. */
@@ -793,6 +775,23 @@ describe("two-step codes from the saved setup key", () => {
     await vi.advanceTimersByTimeAsync(2 * CODE_MS);
     expect(at.sent).toHaveLength(1);
     expect((await answered(ask())).answer.isError).toBeFalsy();
+  });
+});
+
+describe("a login that Cloudflare cut short", () => {
+  it("is no longer waited for once a call has met it", async () => {
+    const parent = { username: "cut-1", password: "pw-1" };
+    const { env, vault } = atWilma(parent);
+    await signIn(vault, parent);
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+    const loads = vi.spyOn(vault, "loadSession");
+    // What the Workers runtime says to whoever awaits it
+    const answer = await withAccess(env, ORIGIN, async () => {
+      throw new Error("This promise was created by a request that has since ended, so it can never settle.");
+    });
+    expect(JSON.stringify(answer)).toContain("Try again in a few seconds");
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+    expect(loads, "a new client, which goes on with the saved session").toHaveBeenCalledTimes(1);
   });
 });
 
