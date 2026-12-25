@@ -707,12 +707,16 @@ describe("two-step codes from the saved setup key", () => {
     return at;
   }
 
+  /** WebCrypto's work under way, which it does in threads of its own */
+  let working = 0;
+  /** Moves the clock on, but not while WebCrypto works: on a busy computer, the code's 30 seconds would be over by then. */
+  const tick = () => (working ? new Promise((resolve) => setImmediate(resolve)) : vi.advanceTimersByTimeAsync(20));
   /** The answer, on a clock that runs by itself, and how long it took on that clock */
   async function answered<T>(work: Promise<T>): Promise<{ answer: T; ms: number }> {
     const start = Date.now();
     let done = false;
     work.then(() => (done = true), () => (done = true));
-    while (!done) await vi.advanceTimersByTimeAsync(20);
+    while (!done) await tick();
     return { answer: await work, ms: Date.now() - start };
   }
   /** One tool call that reads the homework */
@@ -720,8 +724,17 @@ describe("two-step codes from the saved setup key", () => {
     answered(duringCall(new AbortController().signal, () => withAccess(at.env, ORIGIN, homework)));
   const rejected = async (vault: Vault) => (await answered(vault.loginVersion().then((v) => vault.loginRejected(v)))).answer;
 
-  beforeEach(() => void vi.useFakeTimers({ now: START - 26_000, toFake: ["setTimeout", "clearTimeout", "Date"] }));
-  afterEach(() => void vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers({ now: START - 26_000, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const name of ["importKey", "encrypt", "decrypt", "digest", "sign"] as const) {
+      const work = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<never>;
+      vi.spyOn(crypto.subtle, name).mockImplementation((...args: unknown[]) => (working++, work(...args).finally(() => working--)));
+    }
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it.each(["Wilma has ended the session", "someone logged out of Wilma"])("waits for the next code when the owner has just used this one in the browser: %s", async (before) => {
     const { answer: at } = await answered(withKey(`key-1 ${before}`));
@@ -748,7 +761,7 @@ describe("two-step codes from the saved setup key", () => {
     const { answer: at } = await answered(withKey("key-6"));
     at.used.add(await totpCode(totpSecret));
     const lost = asks(at);
-    while (!at.sent.length) await vi.advanceTimersByTimeAsync(20);
+    while (!at.sent.length) await tick();
     at.answerLost = true;
     expect((await lost).answer.isError).toBe(true);
     at.answerLost = false;
@@ -805,7 +818,7 @@ describe("two-step codes from the saved setup key", () => {
     const ask = (signal?: AbortSignal) => client.callTool({ name: "wilma_homework", arguments: { student: "Aino" } }, { signal });
     const givingUp = new AbortController();
     const first = ask(givingUp.signal).catch(() => "given up");
-    while (!at.sent.length) await vi.advanceTimersByTimeAsync(20);
+    while (!at.sent.length) await tick();
     // Shares the first one's login
     const second = ask();
     await answered(new Promise((resolve) => setTimeout(resolve, 1_000)));
@@ -814,7 +827,7 @@ describe("two-step codes from the saved setup key", () => {
     const { answer, ms } = await answered(second);
     expect(JSON.stringify(answer)).toContain("Try again in a few seconds");
     expect(ms).toBeLessThan(1_000);
-    await vi.advanceTimersByTimeAsync(2 * CODE_MS);
+    await answered(new Promise((resolve) => setTimeout(resolve, 2 * CODE_MS)));
     expect(at.sent).toHaveLength(1);
     expect((await answered(ask())).answer.isError).toBeFalsy();
   });
