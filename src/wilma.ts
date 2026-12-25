@@ -30,7 +30,7 @@ import {
   type AccessAccount,
 } from "./vendor/wilmai/agent-data.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
-import { MaybeSentError } from "./writes.js";
+import { MaybeSentError, loginRefused } from "./writes.js";
 import { keychainLoginKeys, type SessionKeys } from "./vendor/wilmai/session-keys.js";
 
 /** Thrown from the MFA callback when no authenticator key is saved; becomes a sign-in link. */
@@ -152,7 +152,7 @@ export async function withAccess(
   } catch (err) {
     // Logging in again with a refused password could get the account locked
     const cause = err instanceof MaybeSentError ? err.cause : err;
-    if (cause instanceof AuthenticationError) await vault.markLoginRejected(version);
+    if (loginRefused(cause)) await vault.markLoginRejected(version);
     if (err instanceof MaybeSentError && err.answer) {
       const [{ text }] = err.answer.content as { type: "text"; text: string }[];
       // Not the sign-in answer: its "then try again" would invite a second send.
@@ -198,13 +198,19 @@ export async function errorAnswer(env: Env, origin: string, err: unknown): Promi
       "Wilma ended the session and asks for a two-step verification code to log in again, and no authenticator key is saved on this server.",
     );
   }
-  if (err instanceof AuthenticationError) {
+  if (loginRefused(err)) {
     return signInAnswer(
       env,
       origin,
       /OTP|verification/i.test(err.message)
         ? "Wilma rejected the two-step code made from the saved authenticator key; the key may be wrong."
         : "Wilma rejected the saved login (the password may have changed).",
+    );
+  }
+  if (err instanceof AuthenticationError) {
+    return textResult(
+      "Someone logged out of Wilma while this was running, so there's no answer. The login is still saved: asking again logs in to Wilma again, so do that only if the user still wants it.",
+      true,
     );
   }
   if (err instanceof LoginBlockedError) {

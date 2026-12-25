@@ -31,6 +31,12 @@ export const MESSAGES: WriteBudget = { bucket: "messages", limit: 20, label: "me
 
 const HOUR = 3_600_000;
 
+/**
+ * Whether Wilma refused the login. The library throws the same class, without
+ * asking Wilma, when someone logged out of Wilma while the call was running.
+ */
+export const loginRefused = (err: unknown): err is AuthenticationError => err instanceof AuthenticationError && !/not logged in/i.test(err.message);
+
 /** Counts one write; an answer refusing it once the hour's limit is reached, else null. */
 export async function overWriteLimit(
   vault: { rateLimit(bucket: string, limit: number, windowMs: number): Promise<{ ok: boolean }> },
@@ -84,7 +90,7 @@ export function writeError(err: unknown, what: string, check: string): CallToolR
   }
   if (err instanceof MaybeSentError) {
     const answer = textResult(`Something failed while sending ${what} (${err.message}). It may have gone through: don't send it again. ${check}`, true);
-    if (!(err.cause instanceof AuthenticationError)) return answer;
+    if (!loginRefused(err.cause)) return answer;
     // Wilma refused the login while confirming: withAccess records that (so the password isn't tried again) and answers this.
     err.answer = answer;
     return null;

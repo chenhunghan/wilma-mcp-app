@@ -528,6 +528,47 @@ describe("another Wilma account saved while a tool call uses the old one", () =>
   });
 });
 
+describe("a logout from Wilma while a tool call runs", () => {
+  it("doesn't count as Wilma refusing the login", async () => {
+    const parent = { username: "parent-2", password: "pw-1" };
+    const { env, vault, hold } = atWilma(parent);
+    await signIn(vault, parent);
+    const firstRead = hold("GET /api/v1/accounts/me/roles");
+    const call = withAccess(env, ORIGIN, homework);
+    await firstRead.arrived;
+    expect(await logout(env)).toBe(true);
+    firstRead.go();
+    const answer = JSON.stringify(await call);
+    expect(answer).toContain("logged out of Wilma while this was running");
+    expect(answer).not.toContain("/signin?t=");
+    // The login stays saved, and the next call logs in with it
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+  });
+
+  it("still says that a send may have gone through, when it was being confirmed", async () => {
+    const parent = { username: "parent-3", password: "pw-1" };
+    const { env, vault } = atWilma(parent);
+    await signIn(vault, parent);
+    const result = await withAccess(env, ORIGIN, async (access) => {
+      await homework(access);
+      try {
+        return await sendOnce(async () => {
+          await logout(env);
+          return homework(access);
+        });
+      } catch (err) {
+        const answer = writeError(err, "the report", "Check Wilma.");
+        if (answer) return answer;
+        throw err;
+      }
+    });
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+    const text = (result.content as { text: string }[])[0].text;
+    expect(text).toMatch(/may have gone through: don't send it again. Check Wilma\.$/);
+  });
+});
+
 describe("the saved login and its version", () => {
   it("doesn't flag a new login rejected for the old password's failure", async () => {
     const { env, vault } = setup();

@@ -6,14 +6,17 @@
 // stalled past that lets one more call try, so a refused password is tried
 // once per turn, and never after the flag is written. A refusal can also come
 // from the read that confirms a send (src/writes.ts sendOnce): it reaches
-// withAccess wrapped, and is flagged the same way. Race tests: "the saved
-// login and its version", "tool logins", "a login refused while a send is
-// confirmed".
+// withAccess wrapped, and is flagged the same way. When someone logs out of
+// Wilma while a call runs, the call ends with an error of the same class,
+// which isn't a refusal (loginRefused). Race tests: "the saved login and its
+// version", "tool logins", "a login refused while a send is confirmed", "a
+// logout from Wilma while a tool call runs".
 const BROKEN_TWO_READS = false;  // login and version read in two steps
 const BROKEN_NO_TURNS = false;   // every call logs in, no claimToolLogin
 const BROKEN_ONE_TURN = false;   // one turn record for all versions: a newer login's turn frees an older one's
 const BROKEN_NO_REJECT_RECHECK = false; // claimToolLogin doesn't look at the rejected flag
 const BROKEN_SWALLOW_WRAPPED = false; // a refusal while confirming a send is answered by the tool, never reaching withAccess
+const BROKEN_LOGOUT_IS_REFUSAL = false; // the error of a call whose client was logged out is flagged too
 type Call = "c1" | "c2" | "c3";
 let loginId = 1; let version = 1; let rejected = 0; let saved = false;
 let gotLogin = { c1: 0, c2: 0, c3: 0 }; let gotVersion = { c1: 0, c2: 0, c3: 0 };
@@ -54,6 +57,11 @@ export const toolAnswersWrapped = (c: Call) => {
   if (rejected !== gotVersion[c]) refusalUnrecorded = true;
   pc = { ...pc, [c]: 4 };
 };
+export const loggedOutMeanwhile = (c: Call) => { // the call was reading Wilma with the shared client
+  if (pc[c] !== 2) return;
+  if (BROKEN_LOGOUT_IS_REFUSAL) rejected = gotVersion[c];
+  pc = { ...pc, [c]: 4 };
+};
 export const turnExpires = () => {
   if (expiries >= 1 || !(turns.v1 || turns.v2)) return;
   expiries += 1; turns = { v1: false, v2: false };
@@ -62,3 +70,4 @@ export const newLoginNeverFlagged = () => !(saved && rejected === version);
 export const refusedPasswordTriedOncePerTurn = () => refusedAttempts <= 1 + expiries;
 export const neverTriedAfterTheFlag = () => !triedAfterFlag;
 export const everyRefusalRecorded = () => !refusalUnrecorded;
+export const flaggedOnlyWhenRefused = () => rejected === 0 || refusedAttempts > 0;
