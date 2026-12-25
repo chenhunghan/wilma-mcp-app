@@ -19,7 +19,7 @@ export const INSTRUCTIONS = `Read Finland's Wilma school system for a guardian, 
 - wilma_read_message marks the message read in Wilma; the lists don't.
 - Lesson notes are teachers' feedback and absences. Course and report-card grades: wilma_gradebook. Class and teachers: wilma_contacts.
 - Not logged in: relay the login link or instructions exactly; never ask for the Wilma password in chat.
-- Wilma allows one session per account, so a WilmAI login logs the user out of Wilma in their browser. If they want the browser, call wilma_logout and call Wilma tools again only when they ask.
+- Wilma allows one session per account, so a WilmAI login logs the user out of Wilma in their browser. If they want the browser, call wilma_logout, then no other Wilma tool while they use it; a later routine may go on.
 - If a result ends with an "Update note", answer first, then pass the note on in one sentence.`;
 
 export const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
