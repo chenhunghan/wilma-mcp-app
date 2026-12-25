@@ -115,6 +115,8 @@ function attachmentResult(
   }
   const meta = {
     status: "fetched",
+    // Without a child named, it's the first one's who has it. (wilma-mcp-app)
+    student: fetched.student,
     ...(fetched.printoutId ? { printoutId: fetched.printoutId } : { newsId: fetched.newsId, resourceId: fetched.resource.id }),
     label: fetched.resource.label,
     fileName: fetched.fileName,

@@ -4,15 +4,28 @@
  * WebCrypto or network await, so interleavings that serial() must prevent
  * actually happen.
  */
-import { AuthenticationError } from "@wilm-ai/wilma-client/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { AuthenticationError, WilmaClient } from "@wilm-ai/wilma-client/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { day } from "../e2e/support/fake-school.js";
+import { FakeWilma, type FakeAccount } from "../e2e/support/fake-wilma.js";
+import { reportAbsenceWith } from "../src/absence.js";
 import { handleAuthorize } from "../src/authorize.js";
+import { answerInvitationWith } from "../src/booking.js";
+import { duringCall } from "../src/call.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
+import { sendMessageWith, sendReplyWith } from "../src/messaging.js";
+import { createServer } from "../src/server.js";
 import { handleSignInLink } from "../src/signin.js";
 import { createSignInLink } from "../src/signin-link.js";
+import { CODE_MS, totpCode } from "../src/totp.js";
+import { workersTransport } from "../src/transport.js";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
-import { toolAccount, tryLogin, withAccess } from "../src/wilma.js";
+import type { WilmaAccess } from "../src/vendor/wilmai/agent-data.js";
+import { json } from "../src/vendor/wilmai/mcp-tools.js";
+import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
+import { logout, toolAccount, tryLogin, withAccess } from "../src/wilma.js";
 import { sendOnce, writeError } from "../src/writes.js";
 
 vi.mock("../src/wilma.js", async (original) => ({
@@ -37,7 +50,8 @@ function memoryStorage(): VaultStorage {
 }
 
 function setup() {
-  const vault = new Vault(memoryStorage(), { pin: PIN, encryptionKey: KEY });
+  const storage = memoryStorage();
+  const vault = new Vault(storage, { pin: PIN, encryptionKey: KEY });
   const completeAuthorization = vi.fn(async () => {
     await new Promise((r) => setTimeout(r, 5));
     return { redirectTo: "https://claude.ai/api/mcp/auth_callback?code=c&state=s" };
@@ -59,7 +73,7 @@ function setup() {
       completeAuthorization,
     },
   } as unknown as Env;
-  return { env, vault, completeAuthorization };
+  return { env, vault, storage, completeAuthorization };
 }
 
 /** Opens a sign-in page as a new browser would: its form's id and its binding cookie. */
@@ -110,6 +124,24 @@ async function linkAtWilmaStep(link: string, env: Env) {
   return page;
 }
 
+/** The vault with a fake Wilma behind fetch(). Tool calls share a client per account, so each test has accounts of its own. */
+function atWilma(...accounts: FakeAccount[]) {
+  const wilma = new FakeWilma(accounts);
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => wilma.fetch(new Request(url, init)));
+  return { ...setup(), wilma, hold: wilma.hold };
+}
+
+/** The owner's sign-in page logs in to Wilma and saves the login. The session it saved. */
+async function signIn(vault: Vault, { username, password }: FakeAccount): Promise<string> {
+  const login = { baseUrl: HELSINKI, username, password };
+  const session = (await WilmaClient.login(login, undefined, { transport: workersTransport(new Set()) })).exportSession();
+  await vault.saveLogin(login, session, false);
+  return session;
+}
+const savedSession = (vault: Vault, { username }: FakeAccount) => vault.loadSession(sessionKeyV2(HELSINKI, username));
+const homework = async (access: WilmaAccess) => json(await access.homework({ student: "Aino" }));
+
+afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.mocked(tryLogin).mockReset();
   vi.mocked(tryLogin).mockImplementation(async () => {
@@ -416,11 +448,113 @@ describe("Forget", () => {
   });
 
   it("isn't undone by a tool call saving its Wilma session afterwards", async () => {
-    const { vault } = setup();
+    const { vault, storage } = setup();
     await vault.saveLogin(LOGIN, "{}", false);
     await vault.forgetLogin();
-    await vault.saveSession('{"cookies":["from a tool call in flight"]}');
-    expect(await vault.loadSession()).toBeNull();
+    await vault.saveSession(sessionKeyV2(LOGIN.baseUrl, LOGIN.username), '{"cookies":["from a tool call in flight"]}');
+    expect(await storage.get("session")).toBeUndefined();
+  });
+});
+
+describe("another Wilma account saved while a tool call uses the old one", () => {
+  it("keeps the new account's session when the call's own login comes in late", async () => {
+    const [liisa, matti] = [{ username: "liisa-1", password: "pw-l" }, { username: "matti-1", password: "pw-m" }];
+    const { env, vault, wilma, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    wilma.endSessions();
+    const login = hold("POST /login");
+    const call = withAccess(env, ORIGIN, homework);
+    await login.arrived;
+    const session = await signIn(vault, matti);
+    login.go();
+    expect((await call).isError).toBeFalsy();
+    expect(wilma.accepted.at(-1)?.username).toBe(liisa.username);
+    expect(await savedSession(vault, matti)).toBe(session);
+  });
+
+  it("saves the late login's session when the owner logged in to the same account again", async () => {
+    const parent = { username: "parent-1", password: "pw-1" };
+    const { env, vault, wilma, hold } = atWilma(parent);
+    await signIn(vault, parent);
+    wilma.endSessions();
+    const login = hold("POST /login");
+    const call = withAccess(env, ORIGIN, homework);
+    await login.arrived;
+    await signIn(vault, parent);
+    login.go();
+    expect((await call).isError).toBeFalsy();
+    // The call's login ended the one the owner had just made
+    expect(await savedSession(vault, parent)).toContain(`"${wilma.live[0]}"`);
+  });
+
+  it("lets the call go on only as the account it started with", async () => {
+    const [liisa, matti] = [{ username: "liisa-2", password: "pw-l" }, { username: "matti-2", password: "pw-m" }];
+    const { env, vault, wilma, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    wilma.endSessions();
+    const firstRead = hold("GET /api/v1/accounts/me/roles");
+    const call = withAccess(env, ORIGIN, homework);
+    await firstRead.arrived;
+    await signIn(vault, matti);
+    const [mattis] = wilma.live;
+    wilma.requests.length = 0;
+    firstRead.go();
+    expect((await call).isError).toBeFalsy();
+    expect(wilma.requests.filter((r) => r.headers.cookie?.includes(mattis))).toEqual([]);
+  });
+
+  it("keeps the new account's session when the old one's logout ends late", async () => {
+    const [liisa, matti] = [{ username: "liisa-3", password: "pw-l" }, { username: "matti-3", password: "pw-m" }];
+    const { env, vault, hold } = atWilma(liisa, matti);
+    await signIn(vault, liisa);
+    const ending = hold("POST /logout");
+    const out = logout(env);
+    await ending.arrived;
+    const session = await signIn(vault, matti);
+    ending.go();
+    expect(await out).toBe(true);
+    expect(await savedSession(vault, matti)).toBe(session);
+  });
+});
+
+describe("a logout from Wilma while a tool call runs", () => {
+  it("doesn't count as Wilma refusing the login", async () => {
+    const parent = { username: "parent-2", password: "pw-1" };
+    const { env, vault, hold } = atWilma(parent);
+    await signIn(vault, parent);
+    const firstRead = hold("GET /api/v1/accounts/me/roles");
+    const call = withAccess(env, ORIGIN, homework);
+    await firstRead.arrived;
+    expect(await logout(env)).toBe(true);
+    firstRead.go();
+    const answer = JSON.stringify(await call);
+    expect(answer).toContain("logged out of Wilma while this was running");
+    expect(answer).not.toContain("/signin?t=");
+    // The login stays saved, and the next call logs in with it
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+  });
+
+  it("still says that a send may have gone through, when it was being confirmed", async () => {
+    const parent = { username: "parent-3", password: "pw-1" };
+    const { env, vault } = atWilma(parent);
+    await signIn(vault, parent);
+    const result = await withAccess(env, ORIGIN, async (access) => {
+      await homework(access);
+      try {
+        return await sendOnce(async () => {
+          await logout(env);
+          return homework(access);
+        });
+      } catch (err) {
+        const answer = writeError(err, "the report", "Check Wilma.");
+        if (answer) return answer;
+        throw err;
+      }
+    });
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+    const text = (result.content as { text: string }[])[0].text;
+    expect(text).toMatch(/may have gone through: don't send it again. Check Wilma\.$/);
   });
 });
 
@@ -477,6 +611,44 @@ describe("a login refused while a send is confirmed", () => {
   });
 });
 
+describe("a call given up before its form was sent", () => {
+  const student = "Aino";
+  const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
+    "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),
+    "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
+    "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
+    "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
+    "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
+  };
+
+  it.each(Object.keys(FORMS))("doesn't send %s, whatever Wilma was asked for at that moment", async (form) => {
+    /** The assistant gives the call up while Wilma answers its nth request. */
+    async function givenUpAt(nth: number) {
+      const parent = { username: `${form} ${nth}`, password: "pw-1" };
+      const { env, vault, wilma } = atWilma(parent);
+      await signIn(vault, parent);
+      const before = wilma.requests.length;
+      const givingUp = new AbortController();
+      vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+        const answer = wilma.fetch(new Request(url, init));
+        if (wilma.requests.length === before + nth) givingUp.abort();
+        return answer;
+      });
+      const { content } = await duringCall(givingUp.signal, () => withAccess(env, ORIGIN, FORMS[form]));
+      return { answer: (content as { text: string }[])[0].text, sent: wilma.school.sent.length, methods: wilma.requests.slice(before).map((r) => r.method) };
+    }
+    const reads = (await givenUpAt(0)).methods.indexOf("POST");
+    expect(reads).toBeGreaterThan(0);
+    for (let nth = 1; nth <= reads; nth++) {
+      const { answer, sent } = await givenUpAt(nth);
+      expect(sent, `given up at request ${nth} of ${reads}`).toBe(0);
+      expect(answer).toContain("Nothing was sent to Wilma");
+    }
+    // Too late: Wilma has it
+    expect(await givenUpAt(reads + 1)).toMatchObject({ sent: 1, answer: expect.stringContaining('"done":true') });
+  });
+});
+
 describe("tool logins", () => {
   it("lets one tool call at a time log in with a saved login; the others are told to wait", async () => {
     const { env, vault } = setup();
@@ -502,6 +674,195 @@ describe("tool logins", () => {
     const { login, version } = await vault.loginWithVersion();
     await vault.markLoginRejected(version);
     await expect(toolAccount(env, login!, version).password!()).rejects.toMatchObject({ reason: "login-rejected" });
+  });
+});
+
+describe("two-step codes from the saved setup key", () => {
+  const totpSecret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  /** When a code's 30 seconds begin */
+  const START = 60_000_000 * CODE_MS;
+
+  /**
+   * This Wilma takes each code once. `sent`: whether it took the ones it got
+   * from tool calls. The owner signed in with the key 28 seconds before, and
+   * Wilma has ended that session.
+   */
+  async function withKey(username: string) {
+    const used = new Set<string>();
+    const sent: boolean[] = [];
+    const at = { ...atWilma({ username, password: "pw-1", takesCode }), used, sent, keyChanged: false, answerLost: false };
+    async function takesCode(code: string) {
+      const taken = !at.keyChanged && code === (await totpCode(totpSecret)) && !used.has(code);
+      sent.push(taken);
+      used.add(code);
+      if (at.answerLost) throw new TypeError("fetch failed");
+      return taken;
+    }
+    const login = { baseUrl: HELSINKI, username, password: "pw-1", totpSecret };
+    const client = await WilmaClient.login(login, () => totpCode(totpSecret), { transport: workersTransport(new Set()) });
+    await at.vault.saveLogin(login, client.exportSession(), true);
+    at.wilma.endSessions();
+    sent.length = 0;
+    vi.setSystemTime(START + 2_000);
+    return at;
+  }
+
+  /** WebCrypto's work under way, which it does in threads of its own */
+  let working = 0;
+  /** Moves the clock on, but not while WebCrypto works: on a busy computer, the code's 30 seconds would be over by then. */
+  const tick = () => (working ? new Promise((resolve) => setImmediate(resolve)) : vi.advanceTimersByTimeAsync(20));
+  /** The answer, on a clock that runs by itself, and how long it took on that clock */
+  async function answered<T>(work: Promise<T>): Promise<{ answer: T; ms: number }> {
+    const start = Date.now();
+    let done = false;
+    work.then(() => (done = true), () => (done = true));
+    while (!done) await tick();
+    return { answer: await work, ms: Date.now() - start };
+  }
+  /** One tool call that reads the homework */
+  const asks = (at: Awaited<ReturnType<typeof withKey>>) =>
+    answered(duringCall(new AbortController().signal, () => withAccess(at.env, ORIGIN, homework)));
+  const rejected = async (vault: Vault) => (await answered(vault.loginVersion().then((v) => vault.loginRejected(v)))).answer;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: START - 26_000, toFake: ["setTimeout", "clearTimeout", "Date"] });
+    for (const name of ["importKey", "encrypt", "decrypt", "digest", "sign"] as const) {
+      const work = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<never>;
+      vi.spyOn(crypto.subtle, name).mockImplementation((...args: unknown[]) => (working++, work(...args).finally(() => working--)));
+    }
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each(["Wilma has ended the session", "someone logged out of Wilma"])("waits for the next code when the owner has just used this one in the browser: %s", async (before) => {
+    const { answer: at } = await answered(withKey(`key-1 ${before}`));
+    if (before.startsWith("someone")) await answered(logout(at.env));
+    at.used.add(await totpCode(totpSecret));
+    const { answer, ms } = await asks(at);
+    expect(answer.isError).toBeFalsy();
+    expect(at.sent).toEqual([false, true]);
+    expect(ms).toBeLessThan(CODE_MS + 2_000);
+    expect(await rejected(at.vault)).toBe(false);
+  });
+
+  it("gives each login a code of its own", async () => {
+    const { answer: at } = await answered(withKey("key-2"));
+    expect((await asks(at)).ms).toBeLessThan(2_000);
+    for (let n = 0; n < 2; n++) {
+      at.wilma.endSessions();
+      expect((await asks(at)).answer.isError).toBeFalsy();
+    }
+    expect(at.sent).toEqual([true, true, true]);
+  });
+
+  it("doesn't send a code again when Wilma's answer to it was lost", async () => {
+    const { answer: at } = await answered(withKey("key-6"));
+    at.used.add(await totpCode(totpSecret));
+    const lost = asks(at);
+    while (!at.sent.length) await tick();
+    at.answerLost = true;
+    expect((await lost).answer.isError).toBe(true);
+    at.answerLost = false;
+    expect((await asks(at)).answer.isError).toBeFalsy();
+    expect(at.sent).toEqual([false, true, true]);
+    expect(await rejected(at.vault)).toBe(false);
+  });
+
+  it("gives logins made in different places at once different codes, or tells them to wait", async () => {
+    const { answer: at } = await answered(withKey("key-3"));
+    const { login, version } = (await answered(at.vault.loginWithVersion())).answer;
+    // Cloudflare may run the server in several places: each has a client of its own
+    const codes = Array.from({ length: 3 }, () => toolAccount(at.env, login!, version).mfa!("fk"));
+    const { answer: got } = await answered(Promise.allSettled(codes));
+    const given = got.filter((g) => g.status === "fulfilled").map((g) => g.value);
+    expect(given).toEqual([await totpCode(totpSecret, START), await totpCode(totpSecret, START + CODE_MS)]);
+    expect(got.filter((g) => g.status === "rejected").map((g) => g.reason.message)).toEqual([expect.stringContaining("Try again in a few seconds")]);
+  });
+
+  it("finds out that the key is wrong within one call", async () => {
+    const { answer: at } = await answered(withKey("key-4"));
+    at.keyChanged = true;
+    const { answer, ms } = await asks(at);
+    expect(JSON.stringify(answer)).toContain("the key may be wrong");
+    expect(ms).toBeLessThan(CODE_MS + 2_000);
+    expect(await rejected(at.vault)).toBe(true);
+  });
+
+  it("waits once in a call, also when a slow Wilma refuses the code after the next one has begun", async () => {
+    const { answer: at } = await answered(withKey("key-7"));
+    at.keyChanged = true;
+    const wilma = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (at.sent.length > 1) await new Promise((resolve) => setTimeout(resolve, 8_000));
+      return wilma(url, init);
+    });
+    expect(JSON.stringify((await asks(at)).answer)).toContain("Try again in a few seconds");
+    expect(at.sent).toEqual([false, false, false]);
+    // It may have been the slowness: the login is kept, and the next call waits anew
+    expect(await rejected(at.vault)).toBe(false);
+    at.keyChanged = false;
+    expect((await asks(at)).answer.isError).toBeFalsy();
+  });
+
+  it("keeps the login's turn while it waits, however late it began", async () => {
+    let now = START - 2_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    const turn = () => answered(vault.claimToolLogin(1)).then((t) => t.answer.ok);
+    const code = () => answered(vault.claimCode(1)).then((c) => c.answer);
+    expect(await turn()).toBe(true);
+    now = START + 1_000;
+    expect(await code()).toMatchObject({ ok: true });
+    expect(await code()).toMatchObject({ ok: false, retryAfterMs: CODE_MS - 1_000 });
+    // 31 seconds after the turn began
+    now = START + CODE_MS - 1_000;
+    expect(await turn()).toBe(false);
+    now = START + CODE_MS;
+    expect(await code()).toMatchObject({ ok: true });
+    expect(await turn()).toBe(false);
+    now = START + 2 * CODE_MS;
+    expect(await turn()).toBe(true);
+  });
+
+  it("stops waiting when the assistant gives the call up, and logs in for nobody", async () => {
+    const { answer: at } = await answered(withKey("key-5"));
+    at.used.add(await totpCode(totpSecret));
+    const [there, here] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test", version: "1" });
+    await answered(Promise.all([createServer("test", at.env, ORIGIN).connect(here), client.connect(there)]));
+    const ask = (signal?: AbortSignal) => client.callTool({ name: "wilma_homework", arguments: { student: "Aino" } }, { signal });
+    const givingUp = new AbortController();
+    const first = ask(givingUp.signal).catch(() => "given up");
+    while (!at.sent.length) await tick();
+    // Shares the first one's login
+    const second = ask();
+    await answered(new Promise((resolve) => setTimeout(resolve, 1_000)));
+    givingUp.abort();
+    expect((await answered(first)).answer).toBe("given up");
+    const { answer, ms } = await answered(second);
+    expect(JSON.stringify(answer)).toContain("Try again in a few seconds");
+    expect(ms).toBeLessThan(1_000);
+    await answered(new Promise((resolve) => setTimeout(resolve, 2 * CODE_MS)));
+    expect(at.sent).toHaveLength(1);
+    expect((await answered(ask())).answer.isError).toBeFalsy();
+  });
+});
+
+describe("a login that Cloudflare cut short", () => {
+  it("is no longer waited for once a call has met it", async () => {
+    const parent = { username: "cut-1", password: "pw-1" };
+    const { env, vault } = atWilma(parent);
+    await signIn(vault, parent);
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+    const loads = vi.spyOn(vault, "loadSession");
+    // What the Workers runtime says to whoever awaits it
+    const answer = await withAccess(env, ORIGIN, async () => {
+      throw new Error("This promise was created by a request that has since ended, so it can never settle.");
+    });
+    expect(JSON.stringify(answer)).toContain("Try again in a few seconds");
+    expect((await withAccess(env, ORIGIN, homework)).isError).toBeFalsy();
+    expect(loads, "a new client, which goes on with the saved session").toHaveBeenCalledTimes(1);
   });
 });
 

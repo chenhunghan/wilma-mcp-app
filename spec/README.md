@@ -16,15 +16,20 @@ nothing can't pass.
 
 Known and accepted (not modelled as rules):
 - A tool-login turn lasts 30 s: a Wilma login stalled past that lets one more
-  call try a password Wilma is about to refuse.
+  call try a password Wilma is about to refuse. So does one that Cloudflare
+  ends, 30 s after the assistant gave the call up.
+- Where the server has logged in before, its client keeps the password and
+  takes no turn: after a change of password in Wilma, calls at the same time
+  can try the old one once in each such place, besides the one with the turn.
 - A sign-in step can renew a row that expired a moment before (it lasts one
   step longer).
 - A teacher moving a slot within the second between the booking tool's check
   and the library's post books the moved time (the library doesn't recheck
   the start).
 - Two booking calls at once for two slots can both post; Wilma decides.
-- "5 Wilma logins per sign-in" renews after 15 minutes while the sign-in is
-  used, also after a sixth was refused; the server-wide 10 per 15 minutes
-  still holds. The 5 per link don't renew: their count outlasts the link.
+- "5 Wilma logins per sign-in" are 5 in any 15 minutes: a sign-in that's used
+  goes on for longer, and then gets more, also after a sixth was refused. The
+  server-wide 10 in any 15 minutes still hold. The 5 per link don't renew:
+  each still counts when the link ends.
 - A sign-in whose link another one used up stays stored, sealed, until its own
   15 minutes are over.

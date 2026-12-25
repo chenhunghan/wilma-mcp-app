@@ -87,7 +87,11 @@ export class Sealer {
         ),
       ]);
       return { aes, hmac };
-    })();
+    })().catch((err: unknown) => {
+      // The next call loads it again
+      this.keys = undefined;
+      throw err;
+    });
     return this.keys;
   }
 

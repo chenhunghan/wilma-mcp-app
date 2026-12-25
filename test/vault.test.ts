@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, Vault, type VaultStorage } from "../src/vault.js";
+import { sessionKeyV2 } from "../src/vendor/wilmai/session-keys.js";
 
 function memoryStorage(): VaultStorage & { raw: Map<string, unknown>; rowsListed: number } {
   const raw = new Map<string, unknown>();
@@ -33,14 +34,15 @@ describe("Vault", () => {
       expect(JSON.stringify(value)).not.toContain("GEZDGNBV");
     }
     expect((await vault.loadLogin())?.password).toBe("hunter2");
-    expect(await vault.loadSession()).toBe('{"cookies":[]}');
+    expect(await vault.loadSession(sessionKeyV2(login.baseUrl, login.username))).toBe('{"cookies":[]}');
     const info = await vault.loginInfo();
     expect(info).toMatchObject({ baseUrl: login.baseUrl, username: login.username, twoStep: "key" });
     expect(JSON.stringify(info)).not.toContain("hunter2");
   });
 
   it("bumps the login version on save and clear, and clear drops the session", async () => {
-    const vault = new Vault(memoryStorage(), { encryptionKey: KEY });
+    const storage = memoryStorage();
+    const vault = new Vault(storage, { encryptionKey: KEY });
     const v0 = await vault.loginVersion();
     await vault.saveLogin(login, "s", false);
     expect(await vault.loginVersion()).toBe(v0 + 1);
@@ -48,7 +50,7 @@ describe("Vault", () => {
     await vault.clearLogin();
     expect(await vault.loginVersion()).toBe(v0 + 2);
     expect(await vault.loadLogin()).toBeNull();
-    expect(await vault.loadSession()).toBeNull();
+    expect(storage.raw.has("session")).toBe(false);
   });
 
   it("keeps a login sealed under another key, so the old key recovers it", async () => {
@@ -58,6 +60,20 @@ describe("Vault", () => {
     expect(await other.loadLogin()).toBeNull();
     expect(await other.loginUnreadable()).toBe(true);
     expect((await new Vault(storage, { encryptionKey: KEY }).loadLogin())?.password).toBe("hunter2");
+  });
+
+  it("asks for the encryption key again after a failed load, and once for calls made together", async () => {
+    let loads = 0;
+    const encryptionKey = async () => {
+      if (++loads === 1) throw new Error("the key's own object restarted");
+      return KEY;
+    };
+    const vault = new Vault(memoryStorage(), { pin: PASS, encryptionKey });
+    const together = () => Promise.allSettled([vault.checkPin(PASS, "me"), vault.putSignIn("t", { kind: "authorize", browser: "b", stage: "pin" })]);
+    expect((await together()).map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(loads).toBe(1);
+    expect((await together()).map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    expect(loads).toBe(2);
   });
 
   it("remembers a rejected login until a new one is saved", async () => {
@@ -111,6 +127,56 @@ describe("Vault", () => {
       expect((await vault.reserveWilmaLogin(`b${i}`)).ok).toBe(true);
     }
     expect(await vault.reserveWilmaLogin("c")).toMatchObject({ ok: false, scope: "server" });
+  });
+
+  it.each([
+    ["10 for the server", LIMITS.maxLoginsPerWindow, (v: Vault, n: number) => v.reserveWilmaLogin(`t${n}`)],
+    ["5 for a sign-in", LIMITS.maxAttempts, (v: Vault) => v.reserveWilmaLogin("t")],
+    ["20 of anything else", 20, (v: Vault) => v.rateLimit("messages", 20, LIMITS.loginWindowMs)],
+  ])("holds the limit over any 15 minutes, not only from the first: %s", async (_, limit, event) => {
+    let now = 1_000_000;
+    const vault = new Vault(memoryStorage(), { encryptionKey: KEY }, () => now);
+    let made = 0;
+    const next = () => event(vault, made++);
+    expect((await next()).ok).toBe(true);
+    now += LIMITS.loginWindowMs - 1_000;
+    for (let i = 1; i < limit; i++) expect((await next()).ok).toBe(true);
+    expect(await next()).toMatchObject({ ok: false, retryAfterMs: 1_000 });
+    // The first one is 15 minutes old: room for one more, not for all
+    now += 1_000;
+    expect((await next()).ok).toBe(true);
+    expect(await next()).toMatchObject({ ok: false, retryAfterMs: LIMITS.loginWindowMs - 1_000 });
+  });
+
+  it.each([
+    ["before", -60_000],
+    ["after", 60_000],
+  ])("holds the limit across the update from a version that kept only the number of logins: %s its count ended", async (_, updated) => {
+    const ended = 10_000_000;
+    let now = ended + updated;
+    const storage = memoryStorage();
+    storage.raw.set("rate:login:all", { count: 9, exp: ended });
+    const vault = new Vault(storage, { encryptionKey: KEY }, () => now);
+    // Opening the page sweeps
+    await vault.rateLimit("start:me", 20, LIMITS.signInMs);
+    // The 9 may all have been in the last second before the update, or before their count ended
+    const last = Math.min(ended, now);
+    expect((await vault.reserveWilmaLogin("a")).ok).toBe(true);
+    expect(await vault.reserveWilmaLogin("b")).toMatchObject({ ok: false, retryAfterMs: last + LIMITS.loginWindowMs - now });
+    now = last + LIMITS.loginWindowMs - 1;
+    expect(await vault.reserveWilmaLogin("b")).toMatchObject({ ok: false, retryAfterMs: 1 });
+    now += 1;
+    expect((await vault.reserveWilmaLogin("b")).ok).toBe(true);
+  });
+
+  it("says once how long to wait after that update, also when nothing has room", async () => {
+    let now = 10_000_000;
+    const storage = memoryStorage();
+    storage.raw.set("rate:login:all", { count: 10, exp: now + 60_000 });
+    const vault = new Vault(storage, { encryptionKey: KEY }, () => now);
+    expect(await vault.reserveWilmaLogin("a")).toMatchObject({ ok: false, retryAfterMs: LIMITS.loginWindowMs });
+    now += 5 * 60_000;
+    expect(await vault.reserveWilmaLogin("a")).toMatchObject({ ok: false, retryAfterMs: LIMITS.loginWindowMs - 5 * 60_000 });
   });
 
   it("keeps a link's 5 logins used for as long as the link lives", async () => {

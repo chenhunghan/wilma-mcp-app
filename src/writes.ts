@@ -8,6 +8,7 @@
 import { AuthenticationError, SessionEndedError } from "@wilm-ai/wilma-client/core";
 import { NotOfferedError, WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { GivenUpError } from "./call.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
 
 export const NOTHING_SENT = "Nothing was sent to Wilma.";
@@ -30,6 +31,12 @@ export const ABSENCE_REPORTS: WriteBudget = { bucket: "absence-reports", limit: 
 export const MESSAGES: WriteBudget = { bucket: "messages", limit: 20, label: "messages and answers" };
 
 const HOUR = 3_600_000;
+
+/**
+ * Whether Wilma refused the login. The library throws the same class, without
+ * asking Wilma, when someone logged out of Wilma while the call was running.
+ */
+export const loginRefused = (err: unknown): err is AuthenticationError => err instanceof AuthenticationError && !/not logged in/i.test(err.message);
 
 /** Counts one write; an answer refusing it once the hour's limit is reached, else null. */
 export async function overWriteLimit(
@@ -63,7 +70,7 @@ export async function sendOnce<T>(send: () => Promise<T>): Promise<T> {
   try {
     return await send();
   } catch (err) {
-    if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError) throw err;
+    if (err instanceof NotOfferedError || err instanceof WriteRefusedError || err instanceof WriteUnconfirmedError || err instanceof GivenUpError) throw err;
     // The library says "nothing was sent" only when the session ended before the form was posted.
     if (err instanceof SessionEndedError && /nothing was sent/i.test(err.message)) throw err;
     throw new MaybeSentError(err);
@@ -84,7 +91,7 @@ export function writeError(err: unknown, what: string, check: string): CallToolR
   }
   if (err instanceof MaybeSentError) {
     const answer = textResult(`Something failed while sending ${what} (${err.message}). It may have gone through: don't send it again. ${check}`, true);
-    if (!(err.cause instanceof AuthenticationError)) return answer;
+    if (!loginRefused(err.cause)) return answer;
     // Wilma refused the login while confirming: withAccess records that (so the password isn't tried again) and answers this.
     err.answer = answer;
     return null;

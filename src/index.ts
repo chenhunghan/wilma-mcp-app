@@ -84,7 +84,7 @@ const mcp: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>["fet
     if (await revokedGrant(env, grantOf(token), ctx)) return refused();
     const origin = new URL(request.url).origin;
     const link = await updatesLink(env, origin);
-    return createMcpHandler(() => createServer(pkg.version, env, origin, link), { logger: QUIET }).fetch(request);
+    return createMcpHandler(() => createServer(pkg.version, env, origin, link, (work) => ctx.waitUntil(work)), { logger: QUIET }).fetch(request);
   },
 };
 

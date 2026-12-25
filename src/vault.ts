@@ -14,6 +14,8 @@
  */
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
+import { CODE_MS } from "./totp.js";
+import { sessionKeyV2 } from "./vendor/wilmai/session-keys.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
 export interface VaultStorage {
@@ -102,9 +104,9 @@ export const LIMITS = {
   /** Expired records are swept at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
   /**
-   * A tool call logging in with the saved login holds the turn this long;
-   * others meanwhile are told to try again, so a refused password is tried
-   * once, not once per call in flight
+   * A tool call that needs the saved password to log in holds the turn this
+   * long; others meanwhile are told to try again, so a refused password isn't
+   * tried by every call in flight (toolAccount says which take no turn)
    */
   toolLoginMs: 30_000,
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
@@ -112,6 +114,9 @@ export const LIMITS = {
 } as const;
 
 type Expiring = { exp: number; sealed: string };
+
+/** A rate limit's record. Version 0.6.0 and older know no `times`, and still find their `count` here after a rollback. */
+type Counted = { times?: number[]; count: number; exp: number };
 
 export type PinResult =
   | { ok: true }
@@ -123,6 +128,9 @@ export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
 
 export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" };
+
+/** `step`: which 30 seconds the code is of, counted from 1970 as authenticators do */
+export type CodeResult = { ok: true; step: number } | { ok: false; step: number; retryAfterMs: number };
 
 /**
  * The PIN keyed with the encryption key: storage or a cookie holding it
@@ -250,13 +258,14 @@ export class Vault {
 
   // ── Rate limits ───────────────────────────────────
 
-  /** Counts one event in `bucket`; refused once `limit` is reached within the window. */
+  /** Counts one event in `bucket`; refused while there were `limit` of them in the last `windowMs`. */
   rateLimit(bucket: string, limit: number, windowMs: number): Promise<RateResult> {
     return this.serial(async () => {
-      const current = await this.bucket(bucket, windowMs);
-      if (current.count >= limit) return { ok: false, retryAfterMs: current.exp - this.now() };
+      const times = await this.timesOf(bucket, windowMs);
+      const now = this.now();
+      if (times.length >= limit) return { ok: false, retryAfterMs: times[times.length - limit] + windowMs - now };
       await this.sweep("rate:");
-      await this.storage.put(`rate:${bucket}`, { count: current.count + 1, exp: current.exp });
+      await this.putTimes(bucket, [...times, now], windowMs);
       return { ok: true };
     });
   }
@@ -264,7 +273,7 @@ export class Vault {
   /**
    * Reserves one Wilma login from a sign-in page before it's made, so parallel
    * requests can't run more than the limits: 5 per sign-in, 5 per one-time
-   * link (across the sign-ins it opens), 10 per 15 minutes for the server.
+   * link (across the sign-ins it opens), 10 in any 15 minutes for the server.
    */
   reserveWilmaLogin(signIn: string, linkNonce?: string): Promise<AttemptResult> {
     return this.serial(async () => {
@@ -276,21 +285,36 @@ export class Vault {
           : []),
         { key: "login:all", limit: LIMITS.maxLoginsPerWindow, windowMs: LIMITS.loginWindowMs, scope: "server" },
       ];
-      const states = await Promise.all(buckets.map((b) => this.bucket(b.key, b.windowMs)));
-      const full = buckets.findIndex((b, i) => states[i].count >= b.limit);
-      if (full >= 0) return { ok: false, scope: buckets[full].scope, retryAfterMs: states[full].exp - now };
-      await this.sweep("rate:");
-      for (const [i, b] of buckets.entries()) {
-        await this.storage.put(`rate:${b.key}`, { count: states[i].count + 1, exp: states[i].exp });
+      const times = await Promise.all(buckets.map((b) => this.timesOf(b.key, b.windowMs)));
+      const full = buckets.findIndex((b, i) => times[i].length >= b.limit);
+      if (full >= 0) {
+        const { scope, limit, windowMs } = buckets[full];
+        return { ok: false, scope, retryAfterMs: times[full][times[full].length - limit] + windowMs - now };
       }
+      await this.sweep("rate:");
+      for (const [i, b] of buckets.entries()) await this.putTimes(b.key, [...times[i], now], b.windowMs);
       return { ok: true };
     });
   }
 
-  private async bucket(name: string, windowMs: number): Promise<{ count: number; exp: number }> {
+  /**
+   * When the bucket's events of the last `windowMs` were. Up to version 0.6.0
+   * only their number was kept: those count as made as late as they can have
+   * been, so that the limit holds across the update too.
+   */
+  private async timesOf(bucket: string, windowMs: number): Promise<number[]> {
     const now = this.now();
-    const rec = await this.storage.get<{ count: number; exp: number }>(`rate:${name}`);
-    return rec && rec.exp > now ? rec : { count: 0, exp: now + windowMs };
+    const rec = await this.storage.get<Counted>(`rate:${bucket}`);
+    let times = rec?.times;
+    if (rec && !times) {
+      times = Array<number>(rec.count).fill(Math.min(rec.exp, now));
+      await this.putTimes(bucket, times, windowMs);
+    }
+    return (times ?? []).filter((t) => t > now - windowMs);
+  }
+
+  private async putTimes(bucket: string, times: number[], windowMs: number): Promise<void> {
+    await this.storage.put<Counted>(`rate:${bucket}`, { times, count: times.length, exp: times.at(-1)! + windowMs });
   }
 
   // ── The Wilma login ───────────────────────────────
@@ -346,6 +370,25 @@ export class Vault {
       await this.sweep("tool-login:");
       await this.storage.put(key, { exp: now + LIMITS.toolLoginMs });
       return { ok: true };
+    });
+  }
+
+  /**
+   * The two-step code a login with the saved setup key may send now. Wilma
+   * takes a code once, so each is given to one login only; not ok when the
+   * current one has been given already, until the next. The login keeps its
+   * turn until its code runs out, also while it waits for one.
+   */
+  claimCode(version: number): Promise<CodeResult> {
+    return this.serial(async () => {
+      const key = `tool-login:${version}`;
+      const held = await this.storage.get<{ exp: number; step?: number }>(key);
+      const now = this.now();
+      const step = Math.floor(now / CODE_MS);
+      const ok = (held?.step ?? 0) < step;
+      const next = (step + 1) * CODE_MS;
+      await this.storage.put(key, { exp: Math.max(held?.exp ?? 0, ok ? next : next + CODE_MS), step });
+      return ok ? { ok, step } : { ok, step, retryAfterMs: next - now };
     });
   }
 
@@ -442,29 +485,43 @@ export class Vault {
   }
 
   // ── The Wilma session (serialized cookie jar) ──
+  //
+  // It's the saved login's, and `account` (sessionKeyV2) says whose session a
+  // tool call means: one in flight while the owner saves another account's
+  // login can't put its session in the new one's place, go on with the new
+  // one's or remove it, and one in flight during Forget can't put its own back.
+  // The account and not the login's version: Wilma ends an account's older
+  // sessions, so of the same account the newest is right, whichever login made it.
 
-  async loadSession(): Promise<string | null> {
-    const sealed = await this.storage.get<string>("session");
-    if (!sealed) return null;
-    try {
-      return await this.sealer.open<string>("session", sealed);
-    } catch (err) {
-      if (!(err instanceof UnsealError)) throw err;
-      await this.storage.delete("session");
-      return null;
-    }
+  private async isSavedAccount(account: string): Promise<boolean> {
+    const login = await this.loadLogin();
+    return !!login && sessionKeyV2(login.baseUrl, login.username) === account;
   }
 
-  /** Only while a login is saved: a tool call that was in flight during Forget can't put its session back. */
-  saveSession(state: string): Promise<void> {
+  loadSession(account: string): Promise<string | null> {
     return this.serial(async () => {
-      const sealed = await this.sealer.seal("session", state);
-      if (await this.storage.get("login")) await this.storage.put("session", sealed);
+      const sealed = await this.storage.get<string>("session");
+      if (!sealed || !(await this.isSavedAccount(account))) return null;
+      try {
+        return await this.sealer.open<string>("session", sealed);
+      } catch (err) {
+        if (!(err instanceof UnsealError)) throw err;
+        await this.storage.delete("session");
+        return null;
+      }
     });
   }
 
-  async removeSession(): Promise<void> {
-    await this.storage.delete("session");
+  saveSession(account: string, state: string): Promise<void> {
+    return this.serial(async () => {
+      if (await this.isSavedAccount(account)) await this.storage.put("session", await this.sealer.seal("session", state));
+    });
+  }
+
+  removeSession(account: string): Promise<void> {
+    return this.serial(async () => {
+      if (await this.isSavedAccount(account)) await this.storage.delete("session");
+    });
   }
 
   // ── Sign-ins in progress ──────────────────────────
@@ -559,8 +616,10 @@ export class Vault {
     const now = this.now();
     if (now - (this.lastSweep.get(prefix) ?? -Infinity) < LIMITS.sweepEveryMs) return;
     this.lastSweep.set(prefix, now);
-    for (const [key, rec] of await this.storage.list<{ exp?: number }>({ prefix })) {
-      if (typeof rec?.exp === "number" && rec.exp <= now) await this.storage.delete(key);
+    for (const [key, rec] of await this.storage.list<Partial<Counted>>({ prefix })) {
+      // A count without times can still matter after its end (timesOf), for an hour at most
+      const more = rec?.count !== undefined && !rec.times ? 3_600_000 : 0;
+      if (typeof rec?.exp === "number" && rec.exp + more <= now) await this.storage.delete(key);
     }
   }
 }

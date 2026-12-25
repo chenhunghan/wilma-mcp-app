@@ -10,6 +10,7 @@ import {
   CredentialsUnavailableError,
   LoginBlockedError,
   MfaRequiredError,
+  NetworkError,
   WilmaClient,
   isHtmlResponse,
   setDefaultTransport,
@@ -17,21 +18,23 @@ import {
   type WilmaProfile,
 } from "@wilm-ai/wilma-client/core";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { callSignal } from "./call.js";
 import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
-import { totpCode } from "./totp.js";
+import { CODE_MS, totpCode } from "./totp.js";
 import { outsideFinland, workersTransport } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
   WilmaAccess,
+  dropPooledSession,
   logoutSession,
   useSessionStore,
   type AccessAccount,
 } from "./vendor/wilmai/agent-data.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
-import { MaybeSentError } from "./writes.js";
-import type { SessionKeys } from "./vendor/wilmai/session-keys.js";
+import { MaybeSentError, loginRefused } from "./writes.js";
+import { keychainLoginKeys, type SessionKeys } from "./vendor/wilmai/session-keys.js";
 
 /** Thrown from the MFA callback when no authenticator key is saved; becomes a sign-in link. */
 export class CodeNeededError extends Error {
@@ -65,37 +68,85 @@ async function fetchExternalFile(env: Env, url: string): Promise<Response | null
 
 /**
  * Point the client and the tool layer at this Worker's transport and vault.
- * Called for each request: all of them use the same transport and the one
- * vault, so module-level settings are safe to share within an isolate.
+ * Called for each request, but the settings are the isolate's, and a pooled
+ * client keeps the ones it was made with: they serve other requests too. So
+ * they may hold `env`, but never a vault stub, which Cloudflare lets only the
+ * request that made it use; the session would silently not be read or saved.
  */
 export function useWorker(env: Env): VaultStub {
   setDefaultTransport(workersTransport(allowedColos(env)));
   setExternalFetcher((url) => fetchExternalFile(env, url));
-  const vault = vaultOf(env);
   useSessionStore({
-    load: () => vault.loadSession(),
-    save: (_key, state) => vault.saveSession(state),
-    remove: () => vault.removeSession(),
+    load: (account) => vaultOf(env).loadSession(account),
+    save: (account, state) => vaultOf(env).saveSession(account, state),
+    remove: (account) => vaultOf(env).removeSession(account),
   });
-  return vault;
+  return vaultOf(env);
 }
 
-/** One login, so one session label; the pool key changes with each saved login. */
-function keysFor(version: number): SessionKeys {
-  return { sessionKey: "owner", poolKey: `owner|${version}` };
+/** The session is the account's, for the vault to check; the pool key changes with each saved login. */
+function keysFor(login: WilmaLogin, version: number): SessionKeys {
+  return keychainLoginKeys(login.baseUrl, login.username, String(version));
 }
 
 function profileOf(login: WilmaLogin): WilmaProfile {
   return { baseUrl: login.baseUrl, username: login.username, password: login.password };
 }
 
-function mfaFor(login: WilmaLogin) {
+/**
+ * Answers Wilma's two-step challenge with a code from the saved setup key.
+ * Wilma takes a code once, so a login soon after another, or whose code Wilma
+ * refused because the owner had just used it in the browser, waits for the
+ * next: at most 30 seconds, half of what an MCP client gives a call unless
+ * told otherwise. The library starts another login when one fails. If the code
+ * that was waited for is refused too, that login sends it again rather than
+ * wait once more, so that a wrong key is found out within the same call. When
+ * Wilma was so slow that the next code has begun and been sent as well, it stops.
+ */
+function mfaFor(env: Env, login: WilmaLogin, version: number): () => Promise<string> {
   const key = login.totpSecret;
-  return key
-    ? () => totpCode(key)
-    : async (): Promise<string> => {
-        throw new CodeNeededError();
-      };
+  if (!key) {
+    return async () => {
+      throw new CodeNeededError();
+    };
+  }
+  let awaited: { step: number; call?: AbortSignal } | undefined;
+  return async () => {
+    let code = await vaultOf(env).claimCode(version);
+    const waitedFor = awaited?.call === callSignal() ? awaited?.step : undefined;
+    if (!code.ok && code.step !== waitedFor) {
+      if (waitedFor !== undefined) throw loginStopped();
+      await nextCode(code.retryAfterMs);
+      code = await vaultOf(env).claimCode(version);
+      if (!code.ok) throw loginStopped();
+      awaited = { step: code.step, call: callSignal() };
+    }
+    return totpCode(key, code.step * CODE_MS);
+  };
+}
+
+/** A NetworkError, because the library tries to log in again after any other. */
+const loginStopped = () => new NetworkError(TOOL_LOGIN_REFUSED["login-busy"]);
+
+/**
+ * Ends with the tool call that waits. The calls that share its login then hear
+ * so and can log in themselves; without this, a call given up on Cloudflare
+ * would leave them a login that never ends.
+ */
+function nextCode(ms: number): Promise<void> {
+  const signal = callSignal();
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(loginStopped());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms + 50);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+  });
 }
 
 /**
@@ -146,12 +197,17 @@ export async function withAccess(
   if (await vault.loginRejected(version)) {
     return signInAnswer(env, origin, "Wilma rejected the saved login (the password may have changed), so this server stopped using it.");
   }
+  const account = toolAccount(env, login, version);
   try {
-    return await run(new WilmaAccess(toolAccount(env, login, version)));
+    return await run(new WilmaAccess(account));
   } catch (err) {
+    if (cutShort(err)) {
+      dropPooledSession(account.keys!);
+      return textResult(TOOL_LOGIN_REFUSED["login-busy"], true);
+    }
     // Logging in again with a refused password could get the account locked
     const cause = err instanceof MaybeSentError ? err.cause : err;
-    if (cause instanceof AuthenticationError) await vault.markLoginRejected(version);
+    if (loginRefused(cause)) await vault.markLoginRejected(version);
     if (err instanceof MaybeSentError && err.answer) {
       const [{ text }] = err.answer.content as { type: "text"; text: string }[];
       // Not the sign-in answer: its "then try again" would invite a second send.
@@ -162,10 +218,20 @@ export async function withAccess(
 }
 
 /**
+ * The call shared the login of another one, whose request Cloudflare ended
+ * before Wilma had answered: a call that the assistant gave up goes on for 30
+ * seconds at most. That login never ends, so the next call needs a new client.
+ */
+const cutShort = (err: unknown): boolean => err instanceof Error && /created by a request that has since ended/i.test(err.message);
+
+/**
  * The saved login as the tool layer uses it. A saved session is continued;
  * the password is given only for a new login, and only on this call's turn
  * (Vault.claimToolLogin): calls in flight together would each try a password
- * Wilma has started refusing, and enough refusals can lock the account.
+ * Wilma has started refusing, and enough refusals can lock the account. After
+ * its first login a client keeps the password and asks for no turn: when the
+ * password has changed, each isolate with such a client can try the old one
+ * once more before the refusal is saved.
  */
 export function toolAccount(env: Env, login: WilmaLogin, version: number): AccessAccount {
   return {
@@ -175,8 +241,8 @@ export function toolAccount(env: Env, login: WilmaLogin, version: number): Acces
       if (!turn.ok) throw new CredentialsUnavailableError(TOOL_LOGIN_REFUSED[turn.reason], { reason: turn.reason });
       return login.password;
     },
-    keys: keysFor(version),
-    mfa: mfaFor(login),
+    keys: keysFor(login, version),
+    mfa: mfaFor(env, login, version),
     label: login.label ?? null,
   };
 }
@@ -197,13 +263,19 @@ export async function errorAnswer(env: Env, origin: string, err: unknown): Promi
       "Wilma ended the session and asks for a two-step verification code to log in again, and no authenticator key is saved on this server.",
     );
   }
-  if (err instanceof AuthenticationError) {
+  if (loginRefused(err)) {
     return signInAnswer(
       env,
       origin,
       /OTP|verification/i.test(err.message)
         ? "Wilma rejected the two-step code made from the saved authenticator key; the key may be wrong."
         : "Wilma rejected the saved login (the password may have changed).",
+    );
+  }
+  if (err instanceof AuthenticationError) {
+    return textResult(
+      "Someone logged out of Wilma while this was running, so there's no answer. The login is still saved: asking again logs in to Wilma again, so do that only if the user still wants it.",
+      true,
     );
   }
   if (err instanceof LoginBlockedError) {
@@ -223,7 +295,7 @@ export async function logout(env: Env): Promise<boolean> {
   const vault = useWorker(env);
   const { login, version } = await vault.loginWithVersion();
   if (!login) return false;
-  return logoutSession(profileOf(login), keysFor(version));
+  return logoutSession(profileOf(login), keysFor(login, version));
 }
 
 export type LoginAttempt =

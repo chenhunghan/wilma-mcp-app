@@ -10,7 +10,7 @@ import { startFakeClient, type FakeClient } from "./fake-client.js";
 import { FakeWilma, type FakeAccount } from "./fake-wilma.js";
 import { watchBrowser } from "./browser.js";
 import { startLocal } from "./local.js";
-import { startWorker } from "./worker.js";
+import { startWorker, type LocalWorker } from "./worker.js";
 
 export const PARENT: FakeAccount = { username: "parent@example.fi", password: "correct horse" };
 export const TWO_STEP_PARENT: FakeAccount = { username: "careful@example.fi", password: "battery staple", otp: "314159" };
@@ -21,6 +21,8 @@ type Local = Awaited<ReturnType<typeof startLocal>> & { wilma: FakeWilma };
 
 interface Fixtures {
   wilma: FakeWilma;
+  server: LocalWorker;
+  /** Its address */
   worker: URL;
   chatApp: FakeClient;
   local: Local;
@@ -41,11 +43,12 @@ export const test = base.extend<Fixtures>({
     await use(wilma);
     expect(wilma.strayRequests, "Worker fetches that didn't go to the fake Wilma").toEqual([]);
   },
-  worker: async ({ wilma }, use) => {
-    const worker = await startWorker(wilma.fetch);
-    await use(worker.url);
-    await worker.dispose();
+  server: async ({ wilma }, use) => {
+    const server = await startWorker(wilma.fetch);
+    await use(server);
+    await server.dispose();
   },
+  worker: async ({ server }, use) => use(server.url),
   local: async ({}, use) => {
     const wilma = new FakeWilma([PARENT, TWO_STEP_PARENT]);
     const local = await startLocal(wilma.fetch);

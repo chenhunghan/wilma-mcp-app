@@ -46,6 +46,10 @@ describe("wrangler.jsonc", () => {
     expect(wrangler.vars.WILMA_ALLOWED_COLOS).toBe("HEL");
   });
 
+  it("tells a tool call when the assistant gives it up", () => {
+    expect(wrangler.compatibility_flags).toContain("enable_request_signal");
+  });
+
   it("turns on the workers.dev address explicitly", () => {
     expect(wrangler.workers_dev).toBe(true);
   });

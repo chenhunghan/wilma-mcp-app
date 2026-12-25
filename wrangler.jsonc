@@ -11,7 +11,8 @@
   // docs/muse.md is served at /muse.md; docs/update-wilma-mcp-app.yml fills the /updates link
   "rules": [{ "type": "Text", "globs": ["**/*.md", "**/*.yml"], "fallthrough": true }],
   "compatibility_date": "2026-10-01",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // enable_request_signal: a tool call notices that the assistant gave it up
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "enable_request_signal"],
   // Some cities' Wilmas (Helsinki, Vantaa, Turku…) only answer requests that
   // reach Cloudflare in Finland. This runs the Worker's fetch handler near
   // Google's Hamina region, which Cloudflare serves from Helsinki (HEL).

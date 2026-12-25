@@ -12,6 +12,8 @@ export interface FakeAccount {
   password: string;
   /** Set: the account has two-step verification and this is the right code */
   otp?: string;
+  /** Instead of `otp`: checks a code that was made from the account's setup key */
+  takesCode?: (otp: string) => Promise<boolean>;
 }
 
 export const WILMA_HOST = "helsinki.inschool.fi";
@@ -24,6 +26,7 @@ export class FakeWilma {
   held?: Promise<void>;
   /** Logins Wilma accepted: the password step and, for two-step accounts, the code */
   readonly accepted: { username: string; password: string; otp?: string }[] = [];
+  private holds = new Map<string, { arrive: () => void; released: Promise<void> }>();
   private tokens = new Set<string>();
   /** Session id → state: "mfa" until the code is checked, then "active" */
   private sessions = new Map<string, { state: "mfa" | "active"; username: string; formkey?: string }>();
@@ -36,19 +39,52 @@ export class FakeWilma {
     return this.requests.filter((r) => r.host !== WILMA_HOST && r.host !== FILES_HOST);
   }
 
+  /** The sessions Wilma accepts */
+  get live(): string[] {
+    return [...this.sessions].filter(([, s]) => s.state === "active").map(([sid]) => sid);
+  }
+
+  /** The next such request ("POST /login") is answered only when the test says so. */
+  readonly hold = (route: string): { arrived: Promise<void>; go: () => void } => {
+    let go!: () => void;
+    const released = new Promise<void>((resolve) => (go = resolve));
+    const arrived = new Promise<void>((arrive) => this.holds.set(route, { arrive, released }));
+    return { arrived, go };
+  };
+
+  /** How often a password was tried, right or wrong */
+  get passwordsTried(): number {
+    return this.requests.filter((r) => r.method === "POST" && r.path === "/login").length;
+  }
+
+  changePassword(username: string, password: string): void {
+    this.accounts = this.accounts.map((a) => (a.username === username ? { ...a, password } : a));
+  }
+
   /** Ends every session, as Wilma does when the account logs in somewhere else */
   endSessions(): void {
     this.sessions.clear();
   }
 
+  /** Wilma allows one session per account: a login ends the account's others */
+  private loggedIn(sid: string, { username, password }: FakeAccount, otp?: string): void {
+    for (const [other, s] of this.sessions) if (s.username === username) this.sessions.delete(other);
+    this.sessions.set(sid, { state: "active", username });
+    this.accepted.push({ username, password, ...(otp && { otp }) });
+  }
+
   readonly fetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     this.requests.push({ method: request.method, host: url.host, path: url.pathname + url.search, headers: Object.fromEntries(request.headers) });
-    await this.held;
+    const route = `${request.method} ${url.pathname}`;
+    const hold = this.holds.get(route);
+    this.holds.delete(route);
+    hold?.arrive();
+    await (hold?.released ?? this.held);
     if (url.host === FILES_HOST) return FakeSchool.files(request);
     if (url.host !== WILMA_HOST) return new Response("Not the fake Wilma", { status: 502 });
-    const route = `${request.method} ${url.pathname}`;
-    const session = this.session(request);
+    const sid = /(?:^|;\s*)Wilma2SID=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+    const session = sid ? this.sessions.get(sid) : undefined;
 
     switch (route) {
       case "GET /login":
@@ -76,12 +112,11 @@ export class FakeWilma {
         );
         if (!account) return redirect("/?loginfailed");
         const sid = `sid-${++this.serial}`;
-        if (account.otp) {
+        if (account.otp || account.takesCode) {
           this.sessions.set(sid, { state: "mfa", username: account.username, formkey: `fk-${++this.serial}` });
           return redirect("/mfa", sid);
         }
-        this.sessions.set(sid, { state: "active", username: account.username });
-        this.accepted.push({ username: account.username, password: account.password });
+        this.loggedIn(sid, account);
         return redirect("/", sid);
       }
 
@@ -95,11 +130,10 @@ export class FakeWilma {
         if (session?.state !== "mfa" || form.get("formkey") !== session.formkey) {
           return Response.json({ statusCode: 403, payload: { success: false } }, { status: 403 });
         }
-        const otp = (JSON.parse(form.get("payload") ?? "{}") as { otp?: string }).otp;
+        const { otp = "" } = JSON.parse(form.get("payload") ?? "{}") as { otp?: string };
         const account = this.accounts.find((a) => a.username === session.username)!;
-        if (otp !== account.otp) return Response.json({ statusCode: 200, payload: { success: false } });
-        session.state = "active";
-        this.accepted.push({ username: account.username, password: account.password, otp });
+        if (!(account.takesCode ? await account.takesCode(otp) : otp === account.otp)) return Response.json({ statusCode: 200, payload: { success: false } });
+        this.loggedIn(sid!, account, otp);
         return Response.json({ statusCode: 200, payload: { success: true } });
       }
 
@@ -114,11 +148,6 @@ export class FakeWilma {
         return (await this.school.page(request)) ?? new Response("Not found", { status: 404 });
     }
   };
-
-  private session(request: Request) {
-    const sid = /(?:^|;\s*)Wilma2SID=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1];
-    return sid ? this.sessions.get(sid) : undefined;
-  }
 }
 
 function html(body: string): Response {

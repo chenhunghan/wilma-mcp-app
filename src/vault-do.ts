@@ -49,6 +49,9 @@ export class WilmaVault extends DurableObject<Env> {
   claimToolLogin(version: number) {
     return this.vault.claimToolLogin(version);
   }
+  claimCode(version: number) {
+    return this.vault.claimCode(version);
+  }
   loginUnreadable() {
     return this.vault.loginUnreadable();
   }
@@ -88,14 +91,14 @@ export class WilmaVault extends DurableObject<Env> {
   loginVersion() {
     return this.vault.loginVersion();
   }
-  loadSession() {
-    return this.vault.loadSession();
+  loadSession(account: string) {
+    return this.vault.loadSession(account);
   }
-  saveSession(state: string) {
-    return this.vault.saveSession(state);
+  saveSession(account: string, state: string) {
+    return this.vault.saveSession(account, state);
   }
-  removeSession() {
-    return this.vault.removeSession();
+  removeSession(account: string) {
+    return this.vault.removeSession(account);
   }
   putSignIn(id: string, tx: SignInTransaction) {
     return this.vault.putSignIn(id, tx);
