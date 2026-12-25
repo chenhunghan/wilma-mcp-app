@@ -216,7 +216,10 @@ export async function withAccess(
  * The saved login as the tool layer uses it. A saved session is continued;
  * the password is given only for a new login, and only on this call's turn
  * (Vault.claimToolLogin): calls in flight together would each try a password
- * Wilma has started refusing, and enough refusals can lock the account.
+ * Wilma has started refusing, and enough refusals can lock the account. After
+ * its first login a client keeps the password and asks for no turn: when the
+ * password has changed, each isolate with such a client can try the old one
+ * once more before the refusal is saved.
  */
 export function toolAccount(env: Env, login: WilmaLogin, version: number): AccessAccount {
   return {

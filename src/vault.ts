@@ -104,9 +104,9 @@ export const LIMITS = {
   /** Expired records are swept at most this often per prefix */
   sweepEveryMs: 10 * 60_000,
   /**
-   * A tool call logging in with the saved login holds the turn this long;
-   * others meanwhile are told to try again, so a refused password is tried
-   * once, not once per call in flight
+   * A tool call that needs the saved password to log in holds the turn this
+   * long; others meanwhile are told to try again, so a refused password isn't
+   * tried by every call in flight (toolAccount says which take no turn)
    */
   toolLoginMs: 30_000,
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */

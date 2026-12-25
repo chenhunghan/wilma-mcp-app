@@ -8,9 +8,11 @@
 // from the read that confirms a send (src/writes.ts sendOnce): it reaches
 // withAccess wrapped, and is flagged the same way. When someone logs out of
 // Wilma while a call runs, the call ends with an error of the same class,
-// which isn't a refusal (loginRefused). Race tests: "the saved login and its
-// version", "tool logins", "a login refused while a send is confirmed", "a
-// logout from Wilma while a tool call runs".
+// which isn't a refusal (loginRefused). A client that has logged in before
+// keeps the password and takes no turn (README.md, accepted): c3 comes to one
+// that has login 1's. Two-step codes are in two-step-codes.ts. Race tests:
+// "the saved login and its version", "tool logins", "a login refused while a
+// send is confirmed", "a logout from Wilma while a tool call runs".
 const BROKEN_TWO_READS = false;  // login and version read in two steps
 const BROKEN_NO_TURNS = false;   // every call logs in, no claimToolLogin
 const BROKEN_ONE_TURN = false;   // one turn record for all versions: a newer login's turn frees an older one's
@@ -22,7 +24,8 @@ let loginId = 1; let version = 1; let rejected = 0; let saved = false;
 let gotLogin = { c1: 0, c2: 0, c3: 0 }; let gotVersion = { c1: 0, c2: 0, c3: 0 };
 let pc = { c1: 0, c2: 0, c3: 0 }; // 0 reading, 2 may log in, 3 refused by Wilma, 4 done
 let turns = { v1: false, v2: false }; // each version's login turn (it outlasts a login)
-let refusedAttempts = 0; let expiries = 0; let triedAfterFlag = false;
+let refusedAttempts = 0; let expiries = 0; let triedAfterFlag = false; // of the logins that take a turn
+let refusedWithoutTurn = false;
 let wrapped = { c1: false, c2: false, c3: false }; // the refusal came from a send's confirming read
 let refusalUnrecorded = false; // a refused call ended without its refusal flagged
 export const ownerSavesLogin = () => { if (saved) return; loginId = 2; version += 1; saved = true; };
@@ -38,6 +41,7 @@ export const checkRejected = (c: Call) => {
 };
 export const logIn = (c: Call) => {
   if (pc[c] !== 2) return;
+  if (c === "c3" && gotLogin[c] === 1) { refusedWithoutTurn = true; pc = { ...pc, [c]: 3 }; return; }
   if (!BROKEN_NO_TURNS) {
     const v = gotVersion[c] === 1 ? "v1" : "v2";
     if ((!BROKEN_NO_REJECT_RECHECK && rejected === gotVersion[c]) || turns[v]) { pc = { ...pc, [c]: 4 }; return; }
@@ -70,4 +74,4 @@ export const newLoginNeverFlagged = () => !(saved && rejected === version);
 export const refusedPasswordTriedOncePerTurn = () => refusedAttempts <= 1 + expiries;
 export const neverTriedAfterTheFlag = () => !triedAfterFlag;
 export const everyRefusalRecorded = () => !refusalUnrecorded;
-export const flaggedOnlyWhenRefused = () => rejected === 0 || refusedAttempts > 0;
+export const flaggedOnlyWhenRefused = () => rejected === 0 || refusedAttempts > 0 || refusedWithoutTurn;

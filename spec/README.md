@@ -17,6 +17,9 @@ nothing can't pass.
 Known and accepted (not modelled as rules):
 - A tool-login turn lasts 30 s: a Wilma login stalled past that lets one more
   call try a password Wilma is about to refuse.
+- Where the server has logged in before, its client keeps the password and
+  takes no turn: after a change of password in Wilma, calls at the same time
+  can try the old one once in each such place, besides the one with the turn.
 - A sign-in step can renew a row that expired a moment before (it lasts one
   step longer).
 - A teacher moving a slot within the second between the booking tool's check
