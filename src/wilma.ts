@@ -24,7 +24,7 @@ import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
 import { CODE_MS, totpCode } from "./totp.js";
-import { codeUnclear, outsideFinland, workersTransport } from "./transport.js";
+import { loginUnclear, outsideFinland, workersTransport } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
   WilmaAccess,
@@ -240,7 +240,7 @@ export async function withAccess(
     // Logging in again with a refused password could get the account locked
     const cause = err instanceof MaybeSentError ? err.cause : err;
     if (loginRefused(cause)) await vault.markLoginRejected(version);
-    const unclear = codeUnclear(err);
+    const unclear = loginUnclear(err);
     if (unclear) {
       await vault.pauseToolLogins(version);
       // This client has the password now; a new one asks for it, and is told of the pause
@@ -295,13 +295,13 @@ const TOOL_LOGIN_REFUSED = {
 } as const;
 
 const pausedFor = (ms: number): string =>
-  `Wilma didn't say whether the last two-step code was right. That's likely a problem at Wilma: the login is still saved, and this server can try it again in ${Math.ceil(ms / 60_000)} minutes. Don't retry before.`;
+  `Wilma didn't say yes or no to this server's last login. That's likely a problem at Wilma: the login is still saved, and this server can try it again in ${Math.ceil(ms / 60_000)} minutes. Don't retry before.`;
 
 export async function errorAnswer(env: Env, origin: string, err: unknown): Promise<CallToolResult> {
   const away = outsideFinland(err);
   if (away) return textResult(away.message, true);
   if (err instanceof CredentialsUnavailableError && (err.reason === "login-busy" || err.reason === "login-paused")) return textResult(err.message, true);
-  if (codeUnclear(err)) return textResult(pausedFor(LIMITS.loginPauseMs), true);
+  if (loginUnclear(err)) return textResult(pausedFor(LIMITS.loginPauseMs), true);
   if (err instanceof CodeNeededError || err instanceof MfaRequiredError) {
     return signInAnswer(
       env,

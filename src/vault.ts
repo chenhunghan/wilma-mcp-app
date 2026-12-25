@@ -109,7 +109,7 @@ export const LIMITS = {
    * tried by every call in flight (toolAccount says which take no turn)
    */
   toolLoginMs: 30_000,
-  /** No tool logs in for this long after Wilma's answer to a two-step code said neither yes nor no */
+  /** No tool logs in for this long after Wilma's answer to a two-step code said neither yes nor no, or it asked for fewer logins (429) */
   loginPauseMs: 10 * 60_000,
   /** A disconnected app's grant id is refused this long: a grant lives 60 days unused */
   revokedMs: 61 * 86_400_000,
@@ -402,8 +402,8 @@ export class Vault {
   }
 
   /**
-   * Wilma's answer to this saved login's two-step code was unclear: the login is
-   * kept, but not tried again at every call.
+   * Wilma's answer to this saved login's two-step code was unclear, or it asked
+   * for fewer logins: the login is kept, but not tried again at every call.
    */
   async pauseToolLogins(version: number): Promise<void> {
     await this.storage.put("login-pause", { version, until: this.now() + LIMITS.loginPauseMs });

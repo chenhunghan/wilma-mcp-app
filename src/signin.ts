@@ -20,7 +20,7 @@ import { TICK, ask, escapeHtml, field, page, pick, pinField, takesLong } from ".
 import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
-import { codeUnclear, outsideFinland } from "./transport.js";
+import { loginUnclear, outsideFinland } from "./transport.js";
 import { LIMITS, sameStep, type PinResult, type SignInStep, type SignInTransaction } from "./vault.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { tryLogin } from "./wilma.js";
@@ -287,7 +287,7 @@ async function attemptLogin(
 function loginError(err: unknown, inMfa: boolean, withKey: boolean): Problem {
   const away = outsideFinland(err);
   if (away) return { elsewhere: `This school's Wilma doesn't answer your server right now. Try again in a few minutes. (${away.colo})` };
-  const unclear = codeUnclear(err);
+  const unclear = loginUnclear(err);
   if (unclear) return { elsewhere: `Wilma gave an unexpected answer. Try again in a few minutes. (HTTP ${unclear.status})` };
   if (err instanceof LoginBlockedError) {
     return { elsewhere: "This school's Wilma doesn't let your server in. Your password wasn't sent." };

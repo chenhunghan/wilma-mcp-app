@@ -32,10 +32,10 @@ export class OutsideFinlandError extends Error {
 }
 
 /** A NetworkError, because the library tries to log in again after any other. */
-export class CodeUnclearError extends NetworkError {
+export class LoginUnclearError extends NetworkError {
   constructor(readonly status: number) {
-    super(`Wilma didn't say whether the two-step code was right (HTTP ${status})`);
-    this.name = "CodeUnclearError";
+    super(`Wilma didn't say yes or no to the login (HTTP ${status})`);
+    this.name = "LoginUnclearError";
   }
 }
 
@@ -48,6 +48,8 @@ export function rayColo(ray: string | null): string | null {
 const isForm = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname.startsWith("/!");
 
 const isCode = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname === "/api/v1/accounts/me/mfa/otp/check";
+
+const isPassword = (method: string, url: string): boolean => method === "POST" && new URL(url).pathname === "/login";
 
 /** Wilma's yes or no to a code, as the client reads it. A rate limit, a maintenance page or an error is neither. */
 function answersCode(status: number, text: string): boolean {
@@ -84,10 +86,14 @@ export function workersTransport(allowed: Set<string>): WilmaTransport {
     }
     const sent = isForm(req.method, req.url) && formSent();
     if (sent) sent.taken = !loggedOut(resp, req.url);
+    if (resp.status === 429 && isPassword(req.method, req.url)) {
+      await resp.body?.cancel();
+      throw new LoginUnclearError(resp.status);
+    }
     let body: string | typeof resp.body = resp.body;
     if (isCode(req.method, req.url)) {
       body = await resp.text();
-      if (!answersCode(resp.status, body)) throw new CodeUnclearError(resp.status);
+      if (!answersCode(resp.status, body)) throw new LoginUnclearError(resp.status);
     }
     return {
       status: resp.status,
@@ -108,4 +114,4 @@ function inChain<T>(err: unknown, kind: new (...args: never[]) => T): T | null {
 }
 
 export const outsideFinland = (err: unknown): OutsideFinlandError | null => inChain(err, OutsideFinlandError);
-export const codeUnclear = (err: unknown): CodeUnclearError | null => inChain(err, CodeUnclearError);
+export const loginUnclear = (err: unknown): LoginUnclearError | null => inChain(err, LoginUnclearError);

@@ -689,6 +689,29 @@ describe("a call given up before its form was sent", () => {
   });
 });
 
+describe("a password that Wilma answers with 429", () => {
+  it("keeps the login, and is tried again only after a pause; a 503 pauses nothing", async () => {
+    const parent = { username: "limited", password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    await signIn(vault, parent);
+    wilma.endSessions();
+    let tried = 0;
+    let status = 503;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (init.method !== "POST" || !url.endsWith("/login")) return wilma.fetch(new Request(url, init));
+      tried++;
+      return new Response("<html>Huoltokatko</html>", { status });
+    });
+    expect(JSON.stringify(await withAccess(env, ORIGIN, homework))).not.toContain("in 10 minutes");
+    status = 429;
+    tried = 0;
+    for (let call = 0; call < 3; call++) expect(JSON.stringify(await withAccess(env, ORIGIN, homework))).toContain("try it again in 10 minutes");
+    expect(tried).toBe(1);
+    expect(await vault.loginRejected(await vault.loginVersion())).toBe(false);
+    expect(await vault.claimToolLogin(await vault.loginVersion())).toMatchObject({ reason: "login-paused" });
+  });
+});
+
 describe("a session that ends while a form is sent", () => {
   /** Another login to the account ends it just before the form reaches Wilma, or after, before the page that the form leads to */
   it.each(["before", "after"])("says whether the message may have been sent: %s", async (when) => {

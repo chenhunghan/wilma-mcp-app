@@ -9,7 +9,7 @@ import { AuthenticationError, SessionEndedError } from "@wilm-ai/wilma-client/co
 import { NotOfferedError, WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { GivenUpError, duringSend, type FormSent } from "./call.js";
-import { codeUnclear } from "./transport.js";
+import { loginUnclear } from "./transport.js";
 import { textResult } from "./vendor/wilmai/mcp-tools.js";
 
 export const NOTHING_SENT = "Nothing was sent to Wilma.";
@@ -97,7 +97,7 @@ export function writeError(err: unknown, what: string, check: string): CallToolR
     // What failed can come with advice of its own ("try again in a few minutes"), which would invite a second send
     const why = err.message.replace(/[.;]\s+(try again|don't retry)\b[^.]*/gi, "").replace(/\.$/, "");
     const answer = textResult(`Something failed while sending ${what} (${why}). It may have gone through: don't send it again. ${check}`, true);
-    if (!loginRefused(err.cause) && !codeUnclear(err.cause)) return answer;
+    if (!loginRefused(err.cause) && !loginUnclear(err.cause)) return answer;
     // The login failed while confirming: withAccess records that (so it isn't tried again and again) and answers this.
     err.answer = answer;
     return null;

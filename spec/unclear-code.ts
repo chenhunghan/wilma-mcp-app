@@ -1,6 +1,6 @@
 // Tool logins with a saved setup key while Wilma answers the two-step code with
-// neither yes nor no, such as a rate limit's web page (src/transport.ts
-// CodeUnclearError, src/wilma.ts withAccess and toolAccount, src/vault.ts
+// neither yes nor no, such as a rate limit's web page, or the password with 429 (src/transport.ts
+// LoginUnclearError, src/wilma.ts withAccess and toolAccount, src/vault.ts
 // pauseToolLogins and claimToolLogin). The login is kept, and tried again only
 // after a pause. The client that tried has the password by then and takes no
 // turn, so it's dropped: a new one has to ask. The server runs in two places
