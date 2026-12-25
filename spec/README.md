@@ -21,6 +21,9 @@ Known and accepted (not modelled as rules):
 - Where the server has logged in before, its client keeps the password and
   takes no turn: after a change of password in Wilma, calls at the same time
   can try the old one once in each such place, besides the one with the turn.
+  The same after an unclear answer to a two-step code, during its pause.
+- After a login saved another way, a password that a sign-in link's page had
+  already sent to Wilma still gets its answer there. It isn't saved.
 - A sign-in step can renew a row that expired a moment before (it lasts one
   step longer).
 - A teacher moving a slot within the second between the booking tool's check

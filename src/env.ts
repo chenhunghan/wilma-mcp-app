@@ -63,21 +63,17 @@ export function allowedColos(env: Env): Set<string> {
   );
 }
 
-let generatedKey: Promise<string> | undefined;
+let generatedKey: string | undefined;
 
 /**
  * The key that seals the vault: TOKEN_ENCRYPTION_KEY when it's set, else one
  * generated on first use and kept in its own Durable Object ("keyring"), so
- * deploying asks for nothing but the PIN.
+ * deploying asks for nothing but the PIN. The value is kept here, never the
+ * promise: Cloudflare may end the request that made it (a closed tab), and then
+ * it never settles for the others either.
  */
-export function encryptionKey(env: Env): Promise<string> {
+export async function encryptionKey(env: Env): Promise<string> {
   const secret = env.TOKEN_ENCRYPTION_KEY?.trim();
-  if (secret) return Promise.resolve(secret);
-  generatedKey ??= env.VAULT.get(env.VAULT.idFromName("keyring"))
-    .generatedKey()
-    .catch((err: unknown) => {
-      generatedKey = undefined;
-      throw err;
-    });
-  return generatedKey;
+  if (secret) return secret;
+  return (generatedKey ??= await env.VAULT.get(env.VAULT.idFromName("keyring")).generatedKey());
 }

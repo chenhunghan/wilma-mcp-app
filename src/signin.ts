@@ -2,7 +2,8 @@
  * The sign-in steps of `/authorize` (authorize.ts: PIN, then Wilma, skipped
  * when a login is saved) and `/signin?t=…` (from a one-time link: the Wilma
  * step, after the PIN when a login is saved, so a leaked link can't be used to
- * guess the saved account's password).
+ * guess the saved account's password. A link opened before that stops working
+ * when a login is saved).
  * The Wilma login runs here in the fetch handler, never in the vault, because
  * only the fetch handler is placed in Finland.
  */
@@ -19,7 +20,7 @@ import { TICK, ask, escapeHtml, field, page, pick, pinField, takesLong } from ".
 import { checkSignInLink } from "./signin-link.js";
 import { findTenant, tenantNamed, tenantOptions } from "./tenants.js";
 import { decodeSetupKey, totpCode } from "./totp.js";
-import { outsideFinland } from "./transport.js";
+import { loginUnclear, outsideFinland } from "./transport.js";
 import { LIMITS, sameStep, type PinResult, type SignInStep, type SignInTransaction } from "./vault.js";
 import { normalizeTenantUrl, resolveTenant, searchTenants } from "./vendor/wilmai/tenant-search.js";
 import { tryLogin } from "./wilma.js";
@@ -144,8 +145,9 @@ async function signInStep(
   tx: SignInTransaction,
 ): Promise<Response> {
   const vault = vaultOf(env);
-  // Another tab or an earlier click used the link. That click may still be
-  // saving this sign-in's login, so the sign-in is left to it.
+  // Another tab or an earlier click used the link, or someone logged in another
+  // way since. That click may still be saving this sign-in's login, so the
+  // sign-in is left to it.
   if (tx.linkNonce && !(await vault.peekLinkNonce(tx.linkNonce))) return linkUsedPage();
   const loaded: SignInStep = { stage: tx.stage, school: tx.school };
   // "Another school", or none of the ones found: back to the search
@@ -265,11 +267,6 @@ async function attemptLogin(
   } catch (err) {
     return showStep(env, id, tx, loaded, loginError(err, inMfa, !!setupKey));
   }
-  // The link is used up before anything is saved: of two sign-ins it opened, or
-  // two clicks on one, that reach this point together, one saves and the other
-  // stops, leaving the sign-in to the one that saves
-  if (tx.linkNonce && !(await vault.consumeLinkNonce(tx.linkNonce))) return linkUsedPage();
-
   const saved = await vault.saveLoginFor(
     id,
     {
@@ -281,14 +278,17 @@ async function attemptLogin(
     },
     client.exportSession(),
     inMfa,
+    tx.linkNonce,
   );
-  if (!saved) return endedPage(tx);
+  if (!saved) return tx.linkNonce ? linkUsedPage() : endedPage(tx);
   return finish(env, id, tx, true);
 }
 
 function loginError(err: unknown, inMfa: boolean, withKey: boolean): Problem {
   const away = outsideFinland(err);
   if (away) return { elsewhere: `This school's Wilma doesn't answer your server right now. Try again in a few minutes. (${away.colo})` };
+  const unclear = loginUnclear(err);
+  if (unclear?.status) return { elsewhere: `Wilma gave an unexpected answer. Try again in a few minutes. (HTTP ${unclear.status})` };
   if (err instanceof LoginBlockedError) {
     return { elsewhere: "This school's Wilma doesn't let your server in. Your password wasn't sent." };
   }

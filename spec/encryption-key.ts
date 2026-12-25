@@ -1,5 +1,5 @@
-// The generated encryption key (src/crypto.ts Sealer.derive; src/env.ts
-// encryptionKey). The vault's object keeps one Sealer for as long as it lives,
+// The generated encryption key in the vault (src/crypto.ts Sealer.derive; for
+// what the Worker's requests share, see generated-key.ts). The vault's object keeps one Sealer for as long as it lives,
 // and every PIN, sign-in and tool call needs its key, which another object
 // has. That object can be away for a moment, as when a deploy restarts it, and
 // a load under way then fails. Test: test/vault.test.ts "asks for the

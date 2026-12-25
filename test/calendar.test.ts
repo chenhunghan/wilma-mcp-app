@@ -215,6 +215,13 @@ describe("the calendar tool", () => {
     });
   });
 
+  it("says that days that have passed come without their exams", async () => {
+    const { access } = setup([]);
+    const passed = JSON.parse(text(await calendarWith(access, { from: "2027-01-08", to: "2027-01-15" }, now)));
+    expect(passed.note).toMatch(/Exams are listed from today \(2027-01-11\) on\. wilma_grades/);
+    expect(JSON.parse(text(await calendarWith(access, {}, now)))).not.toHaveProperty("note");
+  });
+
   it("never opens an unread invitation (that would mark it read), and opens at most three read ones", async () => {
     const { access, client } = setup([
       listingOf(1, null, true),

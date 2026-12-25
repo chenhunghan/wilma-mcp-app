@@ -68,7 +68,7 @@ export function createServer(
     {
       title: "School calendar",
       description:
-        "Dates for the family calendar from Wilma's own data, per child: exams (with times), school days without lessons or starting or ending 30+ minutes off the usual, invitation times signed up for, and open invitations' sign-up deadlines. Not included: trips, events and holidays announced in bulletins and messages (read wilma_list_news and wilma_list_messages), or a week with no lessons at all. unopenedInvitations weren't opened so they stay unread; wilma_invitation_slots shows their times.",
+        "Dates for the family calendar from Wilma's own data, per child: exams from today on (with times), school days without lessons or starting or ending 30+ minutes off the usual, invitation times signed up for, and open invitations' sign-up deadlines. Not included: trips, events and holidays announced in bulletins and messages (read wilma_list_news and wilma_list_messages), or a week with no lessons at all. unopenedInvitations weren't opened so they stay unread; wilma_invitation_slots shows their times.",
       inputSchema: calendarSchema,
       annotations: { title: "School calendar", ...READ_ONLY },
     },

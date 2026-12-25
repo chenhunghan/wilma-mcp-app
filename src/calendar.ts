@@ -272,7 +272,8 @@ export async function calendarWith(
   now: () => Date = () => new Date(),
 ): Promise<CallToolResult> {
   const at = now();
-  const range = calendarRange(args, finnishDateString(at));
+  const today = finnishDateString(at);
+  const range = calendarRange(args, today);
   const selected = await access.selectStudents(args.student);
   const students = await Promise.all(
     selected.map(async (s) => ({
@@ -280,5 +281,6 @@ export async function calendarWith(
       ...(await childCalendar(await access.client(s), range, at)),
     })),
   );
-  return json({ ...range, students });
+  const earlier = range.from < today ? { note: `Exams are listed from today (${today}) on. wilma_grades with from and to has the earlier ones.` } : {};
+  return json({ ...range, ...earlier, students });
 }
