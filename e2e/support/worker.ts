@@ -25,8 +25,16 @@ export function bundleWorker(): void {
   );
 }
 
+/** Env["VAULT"], without src/, which needs the Workers types */
+interface Vaults {
+  idFromName(name: string): unknown;
+  get(id: unknown): { loadSession(): Promise<string | null> };
+}
+
 export interface LocalWorker {
   url: URL;
+  /** The Wilma session the vault keeps, as the client library saved it */
+  savedSession(): Promise<string | null>;
   dispose(): Promise<void>;
 }
 
@@ -58,5 +66,10 @@ export async function startWorker(outbound: (request: Request) => Promise<Respon
     }),
   );
   const url = await mf.ready;
-  return { url: new URL(url.href), dispose: () => mf.dispose() };
+  const vaults = (await mf.getDurableObjectNamespace("VAULT")) as unknown as Vaults;
+  return {
+    url: new URL(url.href),
+    savedSession: () => vaults.get(vaults.idFromName("owner")).loadSession(),
+    dispose: () => mf.dispose(),
+  };
 }

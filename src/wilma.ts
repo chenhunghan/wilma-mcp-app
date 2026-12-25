@@ -65,19 +65,20 @@ async function fetchExternalFile(env: Env, url: string): Promise<Response | null
 
 /**
  * Point the client and the tool layer at this Worker's transport and vault.
- * Called for each request: all of them use the same transport and the one
- * vault, so module-level settings are safe to share within an isolate.
+ * Called for each request, but the settings are the isolate's, and a pooled
+ * client keeps the ones it was made with: they serve other requests too. So
+ * they may hold `env`, but never a vault stub, which Cloudflare lets only the
+ * request that made it use; the session would silently not be read or saved.
  */
 export function useWorker(env: Env): VaultStub {
   setDefaultTransport(workersTransport(allowedColos(env)));
   setExternalFetcher((url) => fetchExternalFile(env, url));
-  const vault = vaultOf(env);
   useSessionStore({
-    load: () => vault.loadSession(),
-    save: (_key, state) => vault.saveSession(state),
-    remove: () => vault.removeSession(),
+    load: () => vaultOf(env).loadSession(),
+    save: (_key, state) => vaultOf(env).saveSession(state),
+    remove: () => vaultOf(env).removeSession(),
   });
-  return vault;
+  return vaultOf(env);
 }
 
 /** One login, so one session label; the pool key changes with each saved login. */
