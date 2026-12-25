@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.0...wilma-mcp-app-v0.7.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* don't say "try again" about something that may have been sent ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* end unused sign-in links when a login is saved, so an old one can't replace it without the PIN ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* give up a file on another site after a minute without progress ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* keep pages working on Cloudflare when a tab is closed while the encryption key loads ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* keep the Wilma login after an unclear answer to the two-step code or a 429, and wait 10 minutes before the next login ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* say that a message may have been sent when Wilma ended the session right after taking it ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* say that the calendar lists exams from today on ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+* wait 30 seconds before the next login when Wilma was away during one ([62544cd](https://github.com/chenhunghan/wilma-mcp-app/commit/62544cd7eae09719befcaeb96c5da682260b4990))
+
 ## [0.7.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.6.0...wilma-mcp-app-v0.7.0) (2026-12-25)
 
 
