@@ -1,5 +1,5 @@
 /** The MCP server, built per request: Wilma data tools plus account, school search, login and logout. */
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type RegisteredTool, type ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { vaultOf, type Env } from "./env.js";
 import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from "./vendor/wilmai/mcp-tools.js";
@@ -24,7 +24,7 @@ import {
   sendReplySchema,
   sendReplyWith,
 } from "./messaging.js";
-import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
+import { duringCall, errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
 import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
@@ -38,6 +38,12 @@ export function createServer(version: string, env: Env, origin: string, updatesL
 - Automatic updates are off for this server. Once, tell the user to open ${updatesLink} and click Commit changes in GitHub.`
     : SERVER_INSTRUCTIONS;
   const server = new McpServer({ name: "wilma", title: "WilmAI (self-hosted)", version }, { instructions });
+
+  // Every tool, also the copied ones: a wait deep inside a call ends when the assistant gives the call up
+  type Run = (...args: unknown[]) => unknown;
+  const registerTool = server.registerTool.bind(server) as (name: string, config: object, run: Run) => RegisteredTool;
+  server.registerTool = ((name: string, config: object, run: Run) =>
+    registerTool(name, config, (...args) => duringCall((args.at(-1) as ServerContext).mcpReq.signal, () => run(...args)))) as McpServer["registerTool"];
 
   // Attachments come back in the answer; Cloudflare has no disk to save them to.
   registerWilmaTools(server, { withAccess: (run) => withAccess(env, origin, run) });

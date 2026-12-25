@@ -49,6 +49,9 @@ export class WilmaVault extends DurableObject<Env> {
   claimToolLogin(version: number) {
     return this.vault.claimToolLogin(version);
   }
+  claimCode(version: number) {
+    return this.vault.claimCode(version);
+  }
   loginUnreadable() {
     return this.vault.loginUnreadable();
   }

@@ -5,11 +5,13 @@
  * from the saved authenticator key; without one, a person has to give the
  * code on a sign-in page.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   AuthenticationError,
   CredentialsUnavailableError,
   LoginBlockedError,
   MfaRequiredError,
+  NetworkError,
   WilmaClient,
   isHtmlResponse,
   setDefaultTransport,
@@ -20,7 +22,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { Sealer } from "./crypto.js";
 import { allowedColos, encryptionKey, vaultOf, type Env, type VaultStub } from "./env.js";
 import { createSignInLink } from "./signin-link.js";
-import { totpCode } from "./totp.js";
+import { CODE_MS, totpCode } from "./totp.js";
 import { outsideFinland, workersTransport } from "./transport.js";
 import { LIMITS, type WilmaLogin } from "./vault.js";
 import {
@@ -90,13 +92,61 @@ function profileOf(login: WilmaLogin): WilmaProfile {
   return { baseUrl: login.baseUrl, username: login.username, password: login.password };
 }
 
-function mfaFor(login: WilmaLogin) {
+/** The signal of the tool call under way: it aborts when the assistant gives the call up. */
+const call = new AsyncLocalStorage<AbortSignal>();
+export const duringCall = <T>(signal: AbortSignal, run: () => T): T => call.run(signal, run);
+
+/**
+ * Answers Wilma's two-step challenge with a code from the saved setup key.
+ * Wilma takes a code once, so a login soon after another, or whose code Wilma
+ * refused because the owner had just used it in the browser, waits for the
+ * next: at most 30 seconds, half of what an MCP client gives a call unless
+ * told otherwise. The library starts another login when one fails. If the code
+ * that was waited for is refused too, that login sends it again rather than
+ * wait once more, so that a wrong key is found out within the same call.
+ */
+function mfaFor(env: Env, login: WilmaLogin, version: number): () => Promise<string> {
   const key = login.totpSecret;
-  return key
-    ? () => totpCode(key)
-    : async (): Promise<string> => {
-        throw new CodeNeededError();
-      };
+  if (!key) {
+    return async () => {
+      throw new CodeNeededError();
+    };
+  }
+  let awaited: { step: number; call?: AbortSignal } | undefined;
+  return async () => {
+    let code = await vaultOf(env).claimCode(version);
+    if (!code.ok && !(awaited?.step === code.step && awaited.call === call.getStore())) {
+      await nextCode(code.retryAfterMs);
+      code = await vaultOf(env).claimCode(version);
+      if (!code.ok) throw loginStopped();
+      awaited = { step: code.step, call: call.getStore() };
+    }
+    return totpCode(key, code.step * CODE_MS);
+  };
+}
+
+/** A NetworkError, because the library tries to log in again after any other. */
+const loginStopped = () => new NetworkError(TOOL_LOGIN_REFUSED["login-busy"]);
+
+/**
+ * Ends with the tool call that waits. The calls that share its login then hear
+ * so and can log in themselves; without this, a call given up on Cloudflare
+ * would leave them a login that never ends.
+ */
+function nextCode(ms: number): Promise<void> {
+  const signal = call.getStore();
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(loginStopped());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", stop);
+      resolve();
+    }, ms + 50);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener("abort", stop, { once: true });
+  });
 }
 
 /**
@@ -177,7 +227,7 @@ export function toolAccount(env: Env, login: WilmaLogin, version: number): Acces
       return login.password;
     },
     keys: keysFor(login, version),
-    mfa: mfaFor(login),
+    mfa: mfaFor(env, login, version),
     label: login.label ?? null,
   };
 }

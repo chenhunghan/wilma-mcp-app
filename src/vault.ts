@@ -14,6 +14,7 @@
  */
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
+import { CODE_MS } from "./totp.js";
 import { sessionKeyV2 } from "./vendor/wilmai/session-keys.js";
 
 /** The subset of DurableObjectStorage the vault uses. */
@@ -127,6 +128,9 @@ export type RateResult = { ok: true } | { ok: false; retryAfterMs: number };
 export type AttemptResult = { ok: true } | { ok: false; scope: "signin" | "server"; retryAfterMs: number };
 
 export type ToolLoginResult = { ok: true } | { ok: false; reason: "login-busy" | "login-rejected" };
+
+/** `step`: which 30 seconds the code is of, counted from 1970 as authenticators do */
+export type CodeResult = { ok: true; step: number } | { ok: false; step: number; retryAfterMs: number };
 
 /**
  * The PIN keyed with the encryption key: storage or a cookie holding it
@@ -366,6 +370,25 @@ export class Vault {
       await this.sweep("tool-login:");
       await this.storage.put(key, { exp: now + LIMITS.toolLoginMs });
       return { ok: true };
+    });
+  }
+
+  /**
+   * The two-step code a login with the saved setup key may send now. Wilma
+   * takes a code once, so each is given to one login only; not ok when the
+   * current one has been given already, until the next. The login keeps its
+   * turn until its code runs out, also while it waits for one.
+   */
+  claimCode(version: number): Promise<CodeResult> {
+    return this.serial(async () => {
+      const key = `tool-login:${version}`;
+      const held = await this.storage.get<{ exp: number; step?: number }>(key);
+      const now = this.now();
+      const step = Math.floor(now / CODE_MS);
+      const ok = (held?.step ?? 0) < step;
+      const next = (step + 1) * CODE_MS;
+      await this.storage.put(key, { exp: Math.max(held?.exp ?? 0, ok ? next : next + CODE_MS), step });
+      return ok ? { ok, step } : { ok, step, retryAfterMs: next - now };
     });
   }
 

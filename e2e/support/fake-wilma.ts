@@ -12,6 +12,8 @@ export interface FakeAccount {
   password: string;
   /** Set: the account has two-step verification and this is the right code */
   otp?: string;
+  /** Instead of `otp`: checks a code that was made from the account's setup key */
+  takesCode?: (otp: string) => Promise<boolean>;
 }
 
 export const WILMA_HOST = "helsinki.inschool.fi";
@@ -89,7 +91,7 @@ export class FakeWilma {
         );
         if (!account) return redirect("/?loginfailed");
         const sid = `sid-${++this.serial}`;
-        if (account.otp) {
+        if (account.otp || account.takesCode) {
           this.sessions.set(sid, { state: "mfa", username: account.username, formkey: `fk-${++this.serial}` });
           return redirect("/mfa", sid);
         }
@@ -107,9 +109,9 @@ export class FakeWilma {
         if (session?.state !== "mfa" || form.get("formkey") !== session.formkey) {
           return Response.json({ statusCode: 403, payload: { success: false } }, { status: 403 });
         }
-        const otp = (JSON.parse(form.get("payload") ?? "{}") as { otp?: string }).otp;
+        const { otp = "" } = JSON.parse(form.get("payload") ?? "{}") as { otp?: string };
         const account = this.accounts.find((a) => a.username === session.username)!;
-        if (otp !== account.otp) return Response.json({ statusCode: 200, payload: { success: false } });
+        if (!(account.takesCode ? await account.takesCode(otp) : otp === account.otp)) return Response.json({ statusCode: 200, payload: { success: false } });
         this.loggedIn(sid!, account, otp);
         return Response.json({ statusCode: 200, payload: { success: true } });
       }

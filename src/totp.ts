@@ -4,7 +4,8 @@
  * wilma-cli's totp.ts and any authenticator app.
  */
 
-const PERIOD_MS = 30_000;
+/** How long one code lasts */
+export const CODE_MS = 30_000;
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 /** The setup key's bytes; null when it isn't base32. Spaces, dashes and case are ignored. */
@@ -28,7 +29,7 @@ export function decodeSetupKey(key: string): Uint8Array | null {
 export async function totpCode(key: string, timeMs: number = Date.now()): Promise<string> {
   const secret = decodeSetupKey(key);
   if (!secret) throw new Error("The authenticator setup key isn't valid");
-  const counter = Math.floor(timeMs / PERIOD_MS);
+  const counter = Math.floor(timeMs / CODE_MS);
   const msg = new Uint8Array(8);
   new DataView(msg.buffer).setBigUint64(0, BigInt(counter));
   const hmacKey = await crypto.subtle.importKey(
