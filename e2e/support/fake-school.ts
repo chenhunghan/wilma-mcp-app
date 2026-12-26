@@ -5,6 +5,7 @@
  * remembered, since the client reads Wilma again after sending.
  */
 import { finnishDateString } from "@wilm-ai/wilma-client/core";
+import { LEAVE_ID, leavePage, listPage } from "../../test/support/application-pages.js";
 
 /** Another site, as a school's file service is */
 export const FILES_HOST = "files.example.fi";
@@ -135,6 +136,11 @@ export class FakeSchool {
       case "/attendance/report":
         // Eetu's school doesn't take reports here
         return child === EETU ? html("<h1>Tuntimerkinnät</h1>") : html(ABSENCE.replaceAll("{child}", child));
+      case "/decisions":
+        // Eetu's school doesn't show the page
+        return child === EETU ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child }));
+      case `/forms/${LEAVE_ID}/new`:
+        return whole(leavePage({ child }));
       case "/gradebook":
         return html(`<table><tbody><tr class="level1"><td>Matematiikka</td><td>9</td><td>2</td><td></td></tr>
 <tr class="level2"><td>MA_1 Luvut ja laskut</td><td>9+</td><td>1</td><td>${finnish(day(-40))}</td></tr></tbody></table>`);
@@ -296,6 +302,8 @@ const newsItem = () => `<title>Kevään retki &amp; ruokalista - Wilma</title><p
 <ul><li><a href="/news/501/attachment/logo.png">Logo</a></li><li><a href="/news/501/moved">Lukukaudet</a></li><li><a href="http://${FILES_HOST}/menu">Ruokalista</a></li>
 <li><a href="https://${FILES_HOST}/page">Koulun sivu</a></li><li><a href="https://${FILES_HOST}/gone.pdf">Poistettu</a></li><li><a href="https://${FILES_HOST}/big.zip">Kuvat</a></li>
 <li><a href="http://${ROUTER_HOST}/admin.txt">Reititin</a></li></ul></div>`;
+
+const whole = (page: string) => new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } });
 
 function html(body: string): Response {
   return new Response(`<!doctype html><html><body>${body}</body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });

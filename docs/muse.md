@@ -67,6 +67,7 @@ set up a routine, for example:
 - in the evening: tomorrow's lessons, homework and exams
 - once a day: new messages and lesson notes
 - an event invitation that nobody has answered
+- while an application waits, such as one for leave: whether the school has decided
 - on Sundays: the coming week's exams
 
 Every answer is read from Wilma at that moment. New messages are asked for by

@@ -5,6 +5,7 @@ import { duringCall } from "./call.js";
 import { vaultOf, type Env } from "./env.js";
 import { INSTRUCTIONS, READ_ONLY, json, registerWilmaTools, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { searchTenants } from "./vendor/wilmai/tenant-search.js";
+import { applicationsSchema, applicationsWith } from "./applications.js";
 import { absenceFormSchema, absenceFormWith, reportAbsenceSchema, reportAbsenceWith } from "./absence.js";
 import {
   answerInvitationSchema,
@@ -13,6 +14,7 @@ import {
   invitationSlotsWith,
 } from "./booking.js";
 import { calendarSchema, calendarWith } from "./calendar.js";
+import { leaveFormSchema, leaveFormWith } from "./leave.js";
 import {
   messageFormSchema,
   messageFormWith,
@@ -104,7 +106,7 @@ export function createServer(
     {
       title: "Absence report form",
       description:
-        "Wilma's absence report form for one child (Ilmoita poissaolosta): the day Wilma will report (Wilma decides: today until 12:00, the next day after), the reasons the school offers, and whether details can be added. Changes nothing. Longer leave is applied for in Wilma, not here.",
+        "Wilma's absence report form for one child (Ilmoita poissaolosta): the day Wilma will report (Wilma decides: today until 12:00, the next day after), the reasons the school offers, and whether details can be added. Changes nothing. For leave known in advance, such as a trip, see wilma_leave_form.",
       inputSchema: absenceFormSchema,
       annotations: { title: "Absence report form", ...READ_ONLY },
     },
@@ -121,6 +123,30 @@ export function createServer(
       annotations: { title: "Report an absence", ...WRITE_ANNOTATIONS },
     },
     async (args) => (await overWriteLimit(vaultOf(env), ABSENCE_REPORTS)) ?? withAccess(env, origin, (a) => reportAbsenceWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_applications",
+    {
+      title: "Applications and decisions",
+      description:
+        "One child's applications and the school's decisions (Hakemukset ja päätökset), such as leave from school, in Wilma's own words. A row without decision: Wilma shows none yet. Without form: a decision made without an application. The school may send no message about a decision, so look now and then while one is awaited. newForms: what can be applied for in Wilma. page comes only when Wilma's page wasn't understood: how it's built, for this server's developers.",
+      inputSchema: applicationsSchema,
+      annotations: { title: "Applications and decisions", ...READ_ONLY },
+    },
+    async (args) => withAccess(env, origin, (a) => applicationsWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_leave_form",
+    {
+      title: "Leave application form",
+      description:
+        "What the school's form asks when a child needs leave known in advance, such as a trip: its instructions, its fields and the guardian's name that Wilma fills in. Known by its name in Helsinki; elsewhere it lists the forms that Wilma offers. Changes nothing: the user applies in Wilma. For a sick child use wilma_absence_form.",
+      inputSchema: leaveFormSchema,
+      annotations: { title: "Leave application form", ...READ_ONLY },
+    },
+    async (args) => withAccess(env, origin, (a) => leaveFormWith(a, args)),
   );
 
   server.registerTool(

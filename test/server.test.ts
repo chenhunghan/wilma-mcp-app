@@ -22,6 +22,7 @@ describe("MCP server", () => {
         "wilma_absence_form",
         "wilma_account",
         "wilma_answer_invitation",
+        "wilma_applications",
         "wilma_calendar",
         "wilma_contacts",
         "wilma_find_school",
@@ -31,6 +32,7 @@ describe("MCP server", () => {
         "wilma_grades",
         "wilma_homework",
         "wilma_invitation_slots",
+        "wilma_leave_form",
         "wilma_lesson_notes",
         "wilma_lesson_notes_summary",
         "wilma_list_messages",
@@ -62,7 +64,7 @@ describe("MCP server", () => {
       const write = tools.find((t) => t.name === name)!;
       expect(write.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
     }
-    for (const name of ["wilma_absence_form", "wilma_message_recipients", "wilma_message_form"]) {
+    for (const name of ["wilma_absence_form", "wilma_applications", "wilma_leave_form", "wilma_message_recipients", "wilma_message_form"]) {
       expect(tools.find((t) => t.name === name)!.annotations?.readOnlyHint, name).toBe(true);
     }
     // Opening a message to answer it marks it read, as wilma_read_message does

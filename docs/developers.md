@@ -8,7 +8,7 @@ The [README](../README.md) is for parents who deploy with the button or run the 
 
 - **MCP over Streamable HTTP** at `https://<your-worker>/mcp`, behind OAuth 2.1 (dynamic client registration, client metadata documents, PKCE) from `@cloudflare/workers-oauth-provider`. Each assistant connects with its own grant.
 - **Sign-in on the Worker's own page:** this server's PIN (`OWNER_PIN`), then your school's Wilma, username and password. One question per page. If the account uses two-step verification, it asks for a code, or for the authenticator setup key so it never has to ask again. With the key, every login has a code of its own: when the current one was used already, also by you in the browser, the tool waits for the next, 30 seconds at most. Assistants never see the password or codes.
-- **The same tools and JSON as `wilma mcp`:** WilmAI's tool layer is copied into `src/vendor/wilmai` with a few small changes (listed in its README), running on `@wilm-ai/wilma-client/core`. Tools: summary, schedule, homework, exams, grades, gradebook, lesson notes and their summary, contacts, messages, news and attachments, printouts, plus this server's `wilma_calendar` (Wilma's own dates: exams, days without lessons or off their usual hours, invitation times and sign-up deadlines, modelled on WilmAI Home's family calendar; it opens only invitations already read, at most three per child, so nothing is marked read), `wilma_account`, `wilma_find_school`, `wilma_login` (a one-time sign-in link), `wilma_logout` and the write tools below.
+- **The same tools and JSON as `wilma mcp`:** WilmAI's tool layer is copied into `src/vendor/wilmai` with a few small changes (listed in its README), running on `@wilm-ai/wilma-client/core`. Tools: summary, schedule, homework, exams, grades, gradebook, lesson notes and their summary, contacts, messages, news and attachments, printouts, plus this server's `wilma_calendar` (Wilma's own dates: exams, days without lessons or off their usual hours, invitation times and sign-up deadlines, modelled on WilmAI Home's family calendar; it opens only invitations already read, at most three per child, so nothing is marked read), `wilma_applications` and `wilma_leave_form` (see [Applications and decisions](#applications-and-decisions)), `wilma_account`, `wilma_find_school`, `wilma_login` (a one-time sign-in link), `wilma_logout` and the write tools below.
 - **One Wilma session for every assistant.** Wilma allows one session per account. The session (cookies) is kept sealed in a Durable Object, and every request continues it; Wilma's own redirect to its login page triggers one new login.
 
 ## Writes
@@ -20,6 +20,24 @@ Tools that change Wilma use `@wilm-ai/wilma-client/write`, the same code as Wilm
 - `writeError`: says whether anything reached Wilma. "Unconfirmed" means the form reached Wilma but the result didn't show, so the tool tells the assistant not to send again and where the user can check.
 
 What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki): a new message, an answer in an open discussion, and an invitation sign-up. Not yet sent for real by anyone: a private answer, "won't attend" and an absence report. For those, Wilma's answer after sending is unseen, so wilma-client may call one that went through unconfirmed. The tools then point the user to where it would show (the thread, sent messages, the child's lesson notes) instead of sending again.
+
+## Applications and decisions
+
+`wilma_applications` (`src/applications.ts`) reads a child's `/decisions` page, and `wilma_leave_form` (`src/leave.ts`) the form for short leave. Both only read. `@wilm-ai/wilma-client` has nothing for these pages, so they use its session (`client["session"]`, private only in its types) and its form reader, which the package doesn't export.
+
+Nobody has called them on a real Wilma yet. They were built from pages that a guardian saved, and give all of what those show. What's known, and from where:
+
+| | Source |
+|---|---|
+| The list in English: one table, six columns, all rows in the page. A decision links to its own page, and may have no application | Helsinki, December 2026: a saved page with decided rows only |
+| The columns in Finnish, and a waiting application on the same list, with the link on its name | Pictures and text in a Kotka school's guide, 2024 |
+| "Opiskelijalla ei ole hakemuksia tai päätöksiä." instead of an empty table | A picture in Parkano's guide, 2017 |
+| The leave form's fields, labels and hidden values, in English | Helsinki, December 2026: a saved page |
+| Its Finnish name and labels | Guides of two Helsinki schools, 2025 |
+| Not seen: the Finnish and Swedish pages themselves, a waiting row's markup, the empty page in English, a decision's own page, a list too long for one page | |
+
+- The list is taken only under headings that are known. A row that isn't understood is counted, never dropped without a word, and "none" is said only for the table without rows or for Wilma's own sentence. Otherwise the answer has `page`: the page's title and column headings without names and numbers, and its elements and classes. It has none of the page's other words, so it can be passed on.
+- Each city makes and numbers its own forms. So the leave form is found by its whole name among the page's links, never by its number, and checked by the kinds and labels of its fields. The form also shows the child's birthday, address and teacher: the tool never gives those.
 
 ## On the owner's own computer
 
@@ -102,7 +120,7 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 
 ### Output size
 
-Every conversation with this server starts with about **7,800 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 30 tool definitions (25,035 characters; the largest are `wilma_send_message`, `wilma_answer_invitation` and `wilma_report_absence`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+Every conversation with this server starts with about **8,300 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 32 tool definitions (26,700 characters; the largest are `wilma_send_message`, `wilma_answer_invitation` and `wilma_report_absence`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
 
 ## Pages
 
@@ -117,7 +135,7 @@ The pages are for parents who don't know what a server is. `src/html.ts` has the
 
 ## Verification
 
-- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list, invitation booking, the calendar, absence reports, answers and new messages.
+- [x] Unit tests: vault sealing and lockout, RFC 6238 codes, the data-center check, school search, the tool list, invitation booking, the calendar, absence reports, answers and new messages, applications and the leave form.
 - [x] Security review of the sign-in pages (December 2026). Fixed: parallel password guesses through a sign-in link, distributed PIN guessing, quota exhaustion, app matching by host alone, non-Wilma addresses, silent loss of the login on a key change.
 - [x] Second security review (December 2026), after the Settings page. Fixed: a Disconnect undone by a racing token refresh (disconnected grant ids are now refused at `/mcp` and `/token`), no way out of the 24-hour PIN lockout (a new `OWNER_PIN` resets the counters), Forget leaving sign-in links and sign-ins in progress, a sign-in link usable without the PIN to guess the saved password, an open redirect on the OAuth error path, an app's self-chosen name in Settings, one key signing two kinds of value without a type, the PIN field's digits pattern, a missing Origin accepted, a 500 on non-form posts. Not changed: a server-wide cap on sign-in starts (it would let anyone block the owner's sign-ins).
 - [x] TLA-ts models (December 2026) of the PIN limits, login budgets, one-time links, sign-in steps, tool logins, booking, Settings sessions and Disconnect, in `spec/` (`npm run check:models`, also in CI). They found: a link completing two sign-ins, a double click connecting an app twice, a wrong PIN bringing a finished sign-in back, a new login flagged rejected for the old password, parallel tool calls each trying a refused password, and a daily PIN limit that allowed bursts. Each is fixed, replayed against the real code in `test/races.test.ts`, and kept as a `BROKEN_` switch that the checker turns on to prove the model still catches it. A second run checked the models against the code and the fixes themselves. It found a new OWNER_PIN leaving open Settings pages working until the next PIN check, Forget losing to a sign-in or tool call in flight, a `/token` check that missed a Content-Type in capitals, and "Disconnected" shown while a racing refresh wrote the grant back. Those are fixed the same way, with four more models (12 in all).
@@ -135,6 +153,7 @@ The pages are for parents who don't know what a server is. `src/html.ts` has the
 - [ ] `wilma_invitation_slots` and `wilma_answer_invitation` on a real invitation (none was open during the winter break).
 - [ ] `wilma_send_reply` (a private answer) and `wilma_send_message` from this server on a real Wilma.
 - [ ] `wilma_report_absence` on a real sick day. Nobody has sent Wilma's absence form for real yet (see [Writes](#writes)).
+- [ ] `wilma_applications` and `wilma_leave_form` on a real Wilma, also with an application that waits for its decision.
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] The Deploy to Cloudflare button end to end, and the one-time auto-update step in a copy (needs the repository to be public).
 - [ ] Free-plan limits: subrequests (50 per call) and CPU time on a family with several children.

@@ -110,12 +110,14 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 **Can it change things in Wilma?** Yes, a few things, each only after you say yes:
 
 - **Event invitations**, such as parents' evenings and learning discussions. Your assistant shows you the free times, and books, cancels or declines only after you choose.
-- **Absence reports** ("Ilmoita poissaolosta"). Your assistant tells you the day Wilma will report and the reasons your school offers, then reports it. Wilma picks the day, not the assistant: today until 12:00, tomorrow after that. Longer leave is applied for in Wilma.
+- **Absence reports** ("Ilmoita poissaolosta"). Your assistant tells you the day Wilma will report and the reasons your school offers, then reports it. Wilma picks the day, not the assistant: today until 12:00, tomorrow after that. Leave known in advance, such as a trip, you apply for in Wilma yourself.
 
 - **Answers to messages.** Your assistant shows you the text and who will see it, because Wilma decides: an ordinary message gets a private answer to its sender, while in an open discussion everyone on the thread sees your answer.
 - **New messages** to your child's teachers, the class teacher, "all teachers" groups or the other guardians, from Wilma's own list for your child. Your assistant shows you the recipients as Wilma names them, the subject and the text first.
 
 Apps ask you before each one, and your server sends each once, never again on its own. Everything else is read-only.
+
+**Can it help with applications, such as leave for a trip?** It reads them, and you apply in Wilma yourself (*Hakemukset ja päätökset*). Your assistant can show your applications, the school's decisions and which applications Wilma offers. It can also show what the leave form asks, if your school's form has the name it has in Helsinki ("Lyhytaikainen poissaolo koulutyöstä"). This was made from Helsinki's pages. If your Wilma looks different, your assistant says that it didn't understand the page.
 
 **Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 

@@ -47,6 +47,8 @@ const CALLS: Call[] = [
   ...[1, 2, 3, 4, 5, 7].map((n): Call => ["wilma_get_news_attachment", { news_id: 501, resource_id: `resource-${n}`, ...aino }]),
   ["wilma_absence_form", aino],
   ["wilma_report_absence", { ...aino, date: day(0), reason: "83", text: "Kuumetta <38°> & yskää" }],
+  ["wilma_applications", aino],
+  ["wilma_leave_form", aino],
   ["wilma_reply_form", { ...aino, message_id: 601 }],
   ["wilma_send_reply", { ...aino, message_id: 601, mode: "discussion", text: "Kiitos! Äiti\n\nTulemme klo 9 & ajoissa." }],
   ["wilma_reply_form", { ...aino, message_id: 602 }],
@@ -69,6 +71,8 @@ const CALLS: Call[] = [
 /** What goes wrong reads the same too. */
 const MISTAKES: Call[] = [
   ["wilma_absence_form", { student: "Eetu" }],
+  ["wilma_applications", { student: "Eetu" }],
+  ["wilma_leave_form", { student: "Eetu" }],
   ["wilma_report_absence", { ...aino, date: day(3), reason: "83" }],
   ["wilma_answer_invitation", { ...aino, message_id: 603, action: "apply", slot_id: "32", start: `${day(10)} 15:00` }],
   // A link in a bulletin to a file that's gone
