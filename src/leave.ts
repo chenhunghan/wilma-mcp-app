@@ -97,7 +97,8 @@ export interface LeaveForm {
 }
 
 /** The leave form's link, or why there isn't one to use. */
-export function chooseLeaveForm(forms: NewForm[], origin: string): NewForm | string {
+export function chooseLeaveForm({ page, forms }: { page: Page; forms: NewForm[] }, origin: string): NewForm | string {
+  if (!page.whole) return "Wilma's list of forms ended before its end, so another leave form may be missing from it. It can be asked for again.";
   const leave = forms.filter((f) => hasKnownNumber(f, origin) || LEAVE_FORMS.some((name) => sameName(f.name, name)));
   const names = (list: NewForm[]) => list.map((f) => `"${f.name}"`).join(", ");
   if (leave.length === 1) return leave[0];
@@ -172,7 +173,7 @@ export async function leaveFormWith(access: Access, { student }: z.infer<typeof 
   const { who, session } = await childOf(access, student);
   const found = await decisionsPage(session);
   if (typeof found === "string") return textResult(found, true);
-  const link = chooseLeaveForm(found.forms, session.origin);
+  const link = chooseLeaveForm(found, session.origin);
   if (typeof link === "string") return textResult(link, true);
   const read = readLeaveForm(await readPage(session, link.path), link, who.name);
   if (!read) return textResult(`Wilma didn't show the leave form "${link.name}" where its link leads. The user can look in Wilma: Applications and decisions (Hakemukset ja päätökset).`, true);
@@ -208,8 +209,12 @@ function showsSaved({ $, url, whole }: Page, link: NewForm, session: WilmaSessio
   const found = $("form").filter((_, f) => $(f).find('input[name="formid"]').attr("value") === link.id);
   if (found.length !== 1 || !URL.parse(found.attr("action") ?? "", url)?.pathname.startsWith(session.getPrefixedPath("/forms/"))) return false;
   const { fields } = readForm($, found, url);
-  const value = (name: string) => fields.filter(([n]) => n === name).map(([, v]) => v).join("\n");
-  return /^[1-9]\d*$/.test(value("editid")) && sent.every(([name, v]) => sameName(isoDates(value(name)), isoDates(v)));
+  // Two values under one name aren't what was sent, also when they look like it together
+  const shows = (name: string, right: (value: string) => boolean) => {
+    const values = fields.filter(([n]) => n === name).map(([, v]) => v);
+    return values.length === 1 && right(values[0]);
+  };
+  return shows("editid", (id) => /^[1-9]\d*$/.test(id)) && sent.every(([name, v]) => shows(name, (shown) => sameName(isoDates(shown), isoDates(v))));
 }
 
 /** Whose leave a call is about, the version of the Wilma login it began with, and whether its form may have left. */
@@ -250,7 +255,7 @@ export async function applyLeaveWith(
   about.child = who.name || args.student;
   const list = await decisionsPage(session);
   if (typeof list === "string") return no(list);
-  const link = chooseLeaveForm(list.forms, session.origin);
+  const link = chooseLeaveForm(list, session.origin);
   if (typeof link === "string") return no(link);
   if (!isCalled(args.form, link, session.origin)) return no(`Wilma's leave form for this child is "${link.name}", not "${args.form}". Show the user which form it is.`);
   const page = await readPage(session, link.path);

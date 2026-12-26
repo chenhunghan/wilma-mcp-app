@@ -113,6 +113,12 @@ describe("the leave form", () => {
     expect(requests).toEqual(["GET /!101/decisions"]);
   });
 
+  it("opens none when the list was cut short: there may be a second one", async () => {
+    const { access, requests } = wilmaPages(() => listPage().replace("</html>", ""));
+    expect(text(await leaveFormWith(access, { student: "Aino" }))).toMatch(/ended before its end.*asked for again/);
+    expect(requests).toEqual(["GET /!101/decisions"]);
+  });
+
   it("says that it found no links, not that there's no form", async () => {
     const { result, said } = await form({}, { forms: [] });
     expect(result.isError).toBe(true);

@@ -261,6 +261,8 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["a saved form with an error", { answer: form({ ...SAVED, above: '<div class="alert alert-danger">Virhe</div>' }) }],
     ["two forms", { answer: form(SAVED) + form(SAVED) }],
     ["two forms that only together have what was sent", { answer: `${form({ ...SAVED, reason: "" })}`.replace("</form></main>", `</form><form action="${PATH}"><input name="formid" value="${LEAVE_ID}"><input name="pfield903" value="${SAVED.reason}"></form></main>`).replace(/<textarea[^>]*><\/textarea>/, "") }],
+    ["a saved form with the name in two parts", { answer: form({ ...SAVED, guardian: "Liisa" }).replace("</form></main>", '<input name="pfield904" value="Virtanen"></form></main>') }],
+    ["a saved form with two numbers", { answer: form(SAVED).replace("</form></main>", '<input type="hidden" name="editid" value=""></form></main>') }],
     ["the saved form on a page that was cut short", { answer: form(SAVED).replace("</html>", "") }],
     ["an error on a page that was cut short", { answer: form({ above: '<div class="alert alert-danger">Virhe</div>' }).replace("</html>", "") }],
     ["an error beside no form", { answer: '<html><div class="alert-danger">Virhe</div></html>' }],
@@ -373,6 +375,7 @@ describe("what isn't sent", () => {
     ["another child's form", {}, { page: { actionChild: "102" } }, /didn't show the leave form/],
     ["two leave forms", {}, { list: listPage({ forms: [[LEAVE_ID, "Exemption from schoolwork", "5"], [LEAVE_ID, "Exemption from schoolwork", "6"]] }) }, /2 leave forms/],
     ["no leave form", {}, { list: listPage({ forms: [FORMS[0]] }) }, /doesn't know which/],
+    ["a list that was cut short, perhaps before a second leave form", {}, { list: listPage().replace("</html>", "") }, /ended before its end/],
     ["a list without links", {}, { list: listPage({ forms: [] }) }, /No links/],
     ["a list that Wilma doesn't show", {}, { list: { status: 403 } }, /doesn't show/],
   ] as [string, Partial<Args>, Setup, RegExp][])("%s", async (_what, args, setup, expected) => {
