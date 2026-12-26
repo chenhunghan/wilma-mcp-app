@@ -76,5 +76,8 @@ export const notesHowItEnded = (c: Call) => {
 // Without a word about an earlier one, one application reaches Wilma; and one look lets one more through
 export const oneWithoutALook = () => taken.p1 + taken.p2 <= 1;
 export const onePerLook = () => looked.l1 === 0 || looked.l1 !== looked.l2 || taken.l1 + taken.l2 <= 1;
+// While one may be on its way, or nobody knows, a note holds the next one back
+const open = (c: Call): boolean => !old[c] && (pc[c] === 1 || pc[c] === 4);
+export const openOnesAreNoted = () => last() !== 0 || !(open("p1") || open("p2") || open("l1") || open("l2"));
 // An outcome that's known isn't told as unknown later
 export const knownEndsAreNoted = () => !endUnnoted;
