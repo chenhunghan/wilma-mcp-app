@@ -54,8 +54,9 @@ export function chooseLeaveForm(forms: NewForm[]): NewForm | string {
 
 /** Reads the form behind the link; null when the page doesn't have this child's form. */
 export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string): LeaveForm | null {
-  const path = link.path.split("?")[0];
-  const found = $("form[action]").filter((_, f) => URL.parse($(f).attr("action")!, url)?.pathname === path);
+  const noSlash = (path: string | undefined) => path?.replace(/\/$/, "");
+  const path = noSlash(link.path.split("?")[0]);
+  const found = $("form[action]").filter((_, f) => noSlash(URL.parse($(f).attr("action")!, url)?.pathname) === path);
   if (found.length !== 1) return null;
   const form = readForm($, found, url);
   const value = (name: string) => form.fields.filter(([n]) => n === name).map(([, v]) => v);

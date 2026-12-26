@@ -33,6 +33,11 @@ describe("the leave form", () => {
     expect(requests).toEqual(["GET /!101/decisions", FORM]);
   });
 
+  it("finds the form also when its link ends in a slash and the form's own address doesn't", async () => {
+    const { access } = wilmaPages((route) => (route === "GET /!101/decisions" ? listPage().replaceAll("/new?sid", "/new/?sid") : route.startsWith("GET /!101/forms/") ? leavePage() : undefined));
+    expect(JSON.parse(text(await leaveFormWith(access, { student: "Aino" }))).form).toBe("Exemption from schoolwork");
+  });
+
   it("finds it by its Finnish name, and reads Finnish labels", async () => {
     const { data } = await form({ finnish: true }, { forms: [["40", "Hakemus iltapäivätoimintaan"], [LEAVE_ID, " Lyhytaikainen&shy; poissaolo  koulutyöstä"]] });
     expect(data.form).toBe("Lyhytaikainen poissaolo koulutyöstä");
