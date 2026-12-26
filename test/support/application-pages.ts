@@ -71,6 +71,7 @@ export interface FormPage {
   last?: string;
   reason?: string;
   labels?: [string, string];
+  reasonLabel?: string;
   guardianLabel?: string;
   /** The first panel's heading */
   heading?: string;
@@ -104,7 +105,7 @@ ${group('<label><p>Homeroom teacher:</p></label><div class="paragraphs"><p>Korho
 <div class="panel"><div class="panel-body"><h1>Application</h1><div class="row">
 ${group(`${label("Application date", "pfield60")}<div id="f-pfield60">15.10.2026</div>`)}
 ${date(first, "pfield901", o.first)}${date(last, "pfield902", o.last)}
-${group(`${label(finnish ? "Poissaolon syy" : "Reason for absence", "pfield903")}<textarea name="pfield903" id="f-pfield903" rows="4" maxlength="20000">${o.reason ?? ""}</textarea><span class="memocharcount">0 / 20000</span>`, true)}
+${group(`${label(o.reasonLabel ?? (finnish ? "Poissaolon syy" : "Reason for absence"), "pfield903")}<textarea name="pfield903" id="f-pfield903" rows="4" maxlength="20000">${o.reason ?? ""}</textarea><span class="memocharcount">0 / 20000</span>`, true)}
 ${group(`${label(o.guardianLabel ?? (finnish ? "Hakevan huoltajan nimi" : "Name of the guardian applying"), "pfield904")}<input class="form-control text-field" type="text" maxlength="20000" name="pfield904" id="f-pfield904" value="${guardian}"><input type="hidden" name="" id="f-pfield904__default" value="${guardian}">`, true)}
 ${o.extra ?? ""}</div></div></div>
 <div class="form-buttons">${o.buttons ?? '<input type="submit" class="btn btn-primary" name="savebtn" value="Save"><input type="submit" class="btn btn-default" name="cancelbtn" value="Cancel">'}</div></form></main>`,

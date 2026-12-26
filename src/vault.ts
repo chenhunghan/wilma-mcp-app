@@ -48,17 +48,16 @@ export interface LoginInfo {
   savedAt: number;
 }
 
-/** The last application for leave that was started for a child on a form. */
+/** An application for leave that was started for a child on a form. */
 export interface LeaveSent {
   /** Finnish time to the second, which names it */
   at: string;
   /** Wilma has it. False also while it's being sent, and for good when nobody knows. */
   sent: boolean;
-  /** The one before, to go back to when Wilma didn't take this one */
-  before?: LeaveSent;
 }
 
-export type LeaveClaim = { ok: true; at: string } | { ok: false; last: Pick<LeaveSent, "at" | "sent"> | null };
+/** `last`: the one that holds it back. `loginChanged`: the login isn't the one that the call began with. */
+export type LeaveClaim = { ok: true; at: string } | { ok: false; last: LeaveSent | null; loginChanged?: true };
 
 /** A sign-in in progress on the authorize page or a one-time sign-in page. */
 export interface SignInTransaction {
@@ -289,32 +288,43 @@ export class Vault {
 
   /**
    * Takes the turn to send one application for `who` (a child on a form), kept
-   * until settleLeave says how it ended. Refused while another one's outcome
-   * isn't known, or on the day one was sent, unless `lookedAfter` names that
-   * one: the user has looked in Wilma since. It then counts once.
+   * until settleLeave says how it ended. Refused while the last one's outcome
+   * isn't known, or on the day it was sent, unless `lookedAfter` names it: the
+   * user has looked in Wilma since. It then counts once. Refused also when the
+   * login was forgotten or replaced since `login`, its version when the call began.
    */
-  claimLeave(who: string, lookedAfter?: string): Promise<LeaveClaim> {
+  claimLeave(who: string, login: number, lookedAfter?: string): Promise<LeaveClaim> {
     return this.serial(async () => {
-      const last = await this.storage.get<LeaveSent>(`leave:${who}`);
+      if ((await this.loginVersion()) !== login) return { ok: false, last: null, loginChanged: true };
+      const noted = await this.leaveNotes(who);
+      const last = noted.at(-1) ?? null;
       const now = new Date(this.now());
       const at = finnishIsoString(now);
       const holds = lookedAfter === undefined ? last && (!last.sent || last.at.startsWith(finnishDateString(now))) : last?.at !== lookedAfter;
-      if (holds || last?.at === at) return { ok: false, last: last ? { at: last.at, sent: last.sent } : null };
-      await this.storage.put<LeaveSent>(`leave:${who}`, { at, sent: false, ...(last && { before: { at: last.at, sent: last.sent } }) });
+      if (holds || last?.at === at) return { ok: false, last };
+      await this.storage.put<LeaveSent[]>(`leave:${who}`, [...noted, { at, sent: false }]);
       return { ok: true, at };
     });
   }
 
-  /** How the application claimed at `at` ended: Wilma has it, or nothing was sent. Not called when nobody knows. */
+  /**
+   * How the application claimed at `at` ended: Wilma has it, or nothing was
+   * sent. Not called when nobody knows. The ones before it are kept until one
+   * was sent: when it's refused, the last of them holds the next one back again.
+   */
   settleLeave(who: string, at: string, sent: boolean): Promise<void> {
     return this.serial(async () => {
-      const key = `leave:${who}`;
-      const last = await this.storage.get<LeaveSent>(key);
-      if (last?.at !== at) return;
-      if (sent) await this.storage.put<LeaveSent>(key, { at, sent });
-      else if (last.before) await this.storage.put<LeaveSent>(key, last.before);
-      else await this.storage.delete(key);
+      const noted = await this.leaveNotes(who);
+      const i = noted.findIndex((n) => n.at === at);
+      if (i === -1) return;
+      const left = sent ? [{ at, sent }, ...noted.slice(i + 1)] : noted.toSpliced(i, 1);
+      if (left.length) await this.storage.put<LeaveSent[]>(`leave:${who}`, left);
+      else await this.storage.delete(`leave:${who}`);
     });
+  }
+
+  private async leaveNotes(who: string): Promise<LeaveSent[]> {
+    return (await this.storage.get<LeaveSent[]>(`leave:${who}`)) ?? [];
   }
 
   /**

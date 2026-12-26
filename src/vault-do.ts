@@ -37,8 +37,8 @@ export class WilmaVault extends DurableObject<Env> {
   rateLimit(bucket: string, limit: number, windowMs: number) {
     return this.vault.rateLimit(bucket, limit, windowMs);
   }
-  claimLeave(who: string, lookedAfter?: string) {
-    return this.vault.claimLeave(who, lookedAfter);
+  claimLeave(who: string, login: number, lookedAfter?: string) {
+    return this.vault.claimLeave(who, login, lookedAfter);
   }
   settleLeave(who: string, at: string, sent: boolean) {
     return this.vault.settleLeave(who, at, sent);

@@ -53,7 +53,7 @@ function school(setup: Setup = {}) {
   const vault = vaultAt(() => at.now);
   const apply = async (args: Partial<Args> = {}) => {
     const all = { ...ARGS, ...args };
-    const result = await forChild(all.student, (about) =>
+    const result = await forChild(all.student, vault, (about) =>
       // As withAccess answers what goes wrong before anything is sent
       applyLeaveWith(access, vault, all, about, () => at.now).catch((err: Error) => ({ content: [{ type: "text" as const, text: err.message }], isError: true })),
     );
@@ -310,7 +310,7 @@ describe("leave for siblings", () => {
   it("says that nothing was sent when Wilma can't be read before, once", async () => {
     const { said } = await school({ list: { status: 500 } }).apply();
     expect(said).toMatch(/^Leave for Virtanen Aino: .*500.* Nothing was sent to Wilma\.$/);
-    expect(await forChild("Aino", async () => ({ content: [{ type: "text", text: "Nothing was sent; try again later." }], isError: true }))).toMatchObject({
+    expect(await forChild("Aino", vaultAt(() => NOON), async () => ({ content: [{ type: "text", text: "Nothing was sent; try again later." }], isError: true }))).toMatchObject({
       content: [{ text: "Leave for Aino: Nothing was sent; try again later." }],
     });
   });
@@ -405,15 +405,56 @@ describe("a second application", () => {
     expect(posts(requests)).toHaveLength(1);
   });
 
-  it("isn't let go by an earlier one that ends late", async () => {
+  /** Turns taken one after another, each naming the one before, as after a look in Wilma */
+  async function turns(count: number) {
     let now = NOON;
     const vault = vaultAt(() => now);
-    const first = await vault.claimLeave("aino");
-    now = later(1);
-    const second = await vault.claimLeave("aino", AT);
-    if (!first.ok || !second.ok) throw new Error("no turn");
-    for (const sent of [true, false]) await vault.settleLeave("aino", first.at, sent);
-    expect(await vault.claimLeave("aino")).toEqual({ ok: false, last: { at: second.at, sent: false } });
+    const at: string[] = [];
+    for (let i = 0; i < count; i++) {
+      now = later(i);
+      const claim = await vault.claimLeave("aino", 0, at.at(-1));
+      if (!claim.ok) throw new Error("no turn");
+      at.push(claim.at);
+    }
+    now = later(count);
+    return { vault, at, setNow: (to: Date) => (now = to), settle: (i: number, sent: boolean) => vault.settleLeave("aino", at[i], sent), next: () => vault.claimLeave("aino", 0) };
+  }
+
+  it("isn't let go by an earlier one that ends late", async () => {
+    for (const sent of [true, false]) {
+      const { at, settle, next } = await turns(2);
+      await settle(0, sent);
+      expect(await next()).toEqual({ ok: false, last: { at: at[1], sent: false } });
+    }
+  });
+
+  it("is held back by the first one when two after it were refused, in any order", async () => {
+    for (const order of [[1, 2], [2, 1]]) {
+      const { at, settle, next } = await turns(3);
+      await settle(0, true);
+      for (const i of order) await settle(i, false);
+      expect(await next(), `${order}`).toEqual({ ok: false, last: { at: at[0], sent: true } });
+    }
+  });
+
+  it("is told that an earlier one was sent, also when that was known only after the next had begun, and is free the next day", async () => {
+    const { at, setNow, settle, next } = await turns(2);
+    await settle(0, true);
+    await settle(1, false);
+    expect(await next()).toEqual({ ok: false, last: { at: at[0], sent: true } });
+    setNow(new Date("2027-01-05T10:00:00Z"));
+    expect(await next()).toMatchObject({ ok: true });
+  });
+
+  it("isn't held back by what was refused before one that was sent", async () => {
+    const { vault, at, setNow, settle, next } = await turns(3);
+    await settle(2, true);
+    // The earlier ones aren't kept any longer, and how they end changes nothing
+    expect(await vault["storage"].get("leave:aino")).toEqual([{ at: at[2], sent: true }]);
+    await settle(1, false);
+    expect(await next()).toEqual({ ok: false, last: { at: at[2], sent: true } });
+    setNow(new Date("2027-01-05T10:00:00Z"));
+    expect(await next()).toMatchObject({ ok: true });
   });
 
   it("doesn't change the answer when the vault can't note how the first ended", async () => {
@@ -422,6 +463,20 @@ describe("a second application", () => {
     expect((await apply()).data?.done).toBe(true);
     // And holds the next one back
     expect((await apply()).said).toMatch(/isn't known whether Wilma took it/);
+  });
+
+  it.each(["forgotten", "replaced"])("isn't sent, nor noted, when the login was %s after the form was read", async (how) => {
+    const { vault, apply, requests } = school();
+    const claimLeave = vault.claimLeave.bind(vault);
+    vi.spyOn(vault, "claimLeave").mockImplementationOnce(async (...args) => {
+      await (how === "forgotten" ? vault.forgetLogin() : vault.saveLogin({ baseUrl: "https://school.example", username: "b", password: "pw" }, "{}", false));
+      return claimLeave(...args);
+    });
+    const { said } = await apply();
+    expect(said).toMatch(/login.*changed.*Nothing was sent to Wilma/s);
+    expect(said).not.toMatch(/looked_after/);
+    expect(posts(requests)).toHaveLength(0);
+    expect((await apply()).data?.done).toBe(true);
   });
 
   it("can be sent again once Forget has removed everything", async () => {

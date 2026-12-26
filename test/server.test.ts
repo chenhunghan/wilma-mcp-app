@@ -74,7 +74,7 @@ describe("MCP server", () => {
 
   it("asks for a turn under its kind's hourly limit before each change", async () => {
     const counted: string[] = [];
-    const vault = { rateLimit: async (bucket: string) => (counted.push(bucket), { ok: false }) };
+    const vault = { rateLimit: async (bucket: string) => (counted.push(bucket), { ok: false }), loginVersion: async () => 1 };
     const client = await connect({ VAULT: { idFromName: (n: string) => n, get: () => vault } } as unknown as Env);
     const student = "Aino";
     const calls = {

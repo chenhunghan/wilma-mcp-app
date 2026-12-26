@@ -108,6 +108,7 @@ describe("the leave form", () => {
     ["fields that may stay empty", { optional: true }, /required/],
     ["no save button", { buttons: '<input type="submit" name="cancelbtn" value="Cancel">' }, /save button/],
     ["unknown labels", { labels: ["Alku", "Loppu"] as [string, string] }, /first day.*last day/],
+    ["another question than the reason", { reasonLabel: "Special diet" }, /for the reason/],
     ["another last field", { guardianLabel: "Address", guardian: "Keksitty katu 1" }, /guardian's name/],
     ["a guardian's other detail", { guardianLabel: "Guardian's address" }, /guardian's name/],
     ["the days the other way round", { labels: ["Last day of absence", "First day of absence"] as [string, string] }, /first day.*last day/],

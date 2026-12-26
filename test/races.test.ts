@@ -769,7 +769,7 @@ const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessa
   "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
   "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
   "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
-  [LEAVE]: (a) => applyLeaveWith(a, NO_NOTES, APPLICATION),
+  [LEAVE]: (a) => applyLeaveWith(a, NO_NOTES, APPLICATION, { child: "Aino", login: 0 }),
   "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
 };
 
@@ -850,7 +850,7 @@ describe("leave applied for siblings at the same time", () => {
     wilma.school.withoutApplications = null;
     await signIn(vault, parent);
     if (session === "had ended") wilma.endSessions();
-    const answers = await Promise.all(children.map((child) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, { ...APPLICATION, student: child }))));
+    const answers = await Promise.all(children.map((child) => forChild(child, vault, (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, { ...APPLICATION, student: child }, about)))));
     expect(answers.map((a) => JSON.parse(say(a)))).toMatchObject(children.map((child) => ({ student: { name: `Virtanen ${child}` }, done: true })));
     expect(wilma.school.sent.map((f) => f.path).sort()).toEqual(["/!101/forms/41/new", "/!102/forms/41/new"]);
   });
@@ -865,9 +865,9 @@ describe("leave applied for siblings at the same time", () => {
     const other = { ...(await vi.importActual<typeof import("../src/wilma.js")>("../src/wilma.js")), ...(await import("../src/leave.js")) };
     wilma.endSessions();
     const login = hold("POST /login");
-    const aino = forChild("Aino", (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION, about)));
+    const aino = forChild("Aino", vault, (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION, about)));
     await login.arrived;
-    const eetu = () => other.forChild("Eetu", (about) => other.withAccess(env, ORIGIN, (a) => other.applyLeaveWith(a, vault, { ...APPLICATION, student: "Eetu" }, about)));
+    const eetu = () => other.forChild("Eetu", vault, (about) => other.withAccess(env, ORIGIN, (a) => other.applyLeaveWith(a, vault, { ...APPLICATION, student: "Eetu" }, about)));
     expect(say(await eetu())).toMatch(/^Leave for Eetu: Another request is logging in.* Nothing was sent to Wilma\.$/);
     login.go();
     expect(say(await aino)).toContain('"done":true');
@@ -901,7 +901,7 @@ describe("a session that ends while leave is applied for", () => {
       return new Response(null, { status: 303, headers: { Location: "/!101/decisions" } });
     });
     const apply = async () => {
-      const { content } = await withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION));
+      const { content } = await forChild("Aino", vault, (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION, about)));
       return (content as { text: string }[])[0].text;
     };
     return { first: await apply(), wilma, apply };

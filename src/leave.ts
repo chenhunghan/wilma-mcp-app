@@ -27,6 +27,7 @@ import { MaybeSentError, NOTHING_SENT, sendOnce, writeError } from "./writes.js"
 const LEAVE_FORMS = ["Lyhytaikainen poissaolo koulutyöstä", "Exemption from schoolwork"];
 const FIRST_DAY = ["First day of absence", "Poissaolo alkaa"];
 const LAST_DAY = ["Last day of absence", "Poissaolo päättyy"];
+const REASON = /\breason\b|\bsyy\b/i;
 const GUARDIANS_NAME = /\bname of the guardian\b|\bhuoltajan nimi\b/i;
 const INSTRUCTIONS = ["Instructions", "Ohjeet"];
 
@@ -107,6 +108,7 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
   if (kinds !== "date, date, text, line") differs.push(`it asks for ${kinds || "nothing"} instead of date, date, text, line`);
   else {
     if (!FIRST_DAY.some((l) => sameName(l, asks[0].label)) || !LAST_DAY.some((l) => sameName(l, asks[1].label))) differs.push("it isn't sure which date is the first day and which is the last day");
+    if (!REASON.test(asks[2].label)) differs.push("it isn't sure that the long field is for the reason");
     if (!GUARDIANS_NAME.test(asks[3].label)) differs.push("it isn't sure that the last field is for the guardian's name");
     if (asks.some((a) => !a.required)) differs.push("not all of its fields are marked as required");
   }
@@ -171,9 +173,10 @@ function showsSaved($: CheerioAPI, url: string, link: NewForm, session: WilmaSes
   return /^[1-9]\d*$/.test(value("editid")) && sent.every(([name, v]) => sameName(isoDates(value(name)), isoDates(v)));
 }
 
-/** Whose leave a call is about, and whether its form may have left. */
+/** Whose leave a call is about, the version of the Wilma login it began with, and whether its form may have left. */
 export interface About {
   child: string;
+  login: number;
   sending?: boolean;
 }
 
@@ -182,8 +185,8 @@ export interface About {
  * begins with the child, whatever went wrong and wherever, and says so when
  * nothing was sent: one that's done and one that's unclear can't be mixed up.
  */
-export async function forChild(student: string, run: (about: About) => Promise<CallToolResult>): Promise<CallToolResult> {
-  const about: About = { child: student };
+export async function forChild(student: string, vault: Pick<Vault, "loginVersion">, run: (about: About) => Promise<CallToolResult>): Promise<CallToolResult> {
+  const about: About = { child: student, login: await vault.loginVersion() };
   const result = await run(about);
   if (!result.isError) return result;
   const [{ text }] = result.content as { type: "text"; text: string }[];
@@ -196,7 +199,7 @@ export async function applyLeaveWith(
   access: Access,
   vault: Pick<Vault, "claimLeave" | "settleLeave">,
   args: z.infer<typeof applyLeaveSchema>,
-  about: About = { child: args.student },
+  about: About,
   now: () => Date = () => new Date(),
 ): Promise<CallToolResult> {
   const no = (why: string) => textResult(why, true);
@@ -232,8 +235,8 @@ export async function applyLeaveWith(
   const undecidedBefore = undecided(list.page, link.name);
 
   const key = `${session.origin}/${who.studentNumber}/${link.id}`;
-  const claim = await vault.claimLeave(key, args.looked_after?.trim() || undefined);
-  if (!claim.ok) return no(heldBack(claim.last));
+  const claim = await vault.claimLeave(key, about.login, args.looked_after?.trim() || undefined);
+  if (!claim.ok) return no(claim.loginChanged ? "The Wilma login on this server changed before this could be sent. Ask the user whether they still want it." : heldBack(claim.last));
   about.sending = true;
 
   try {

@@ -159,7 +159,7 @@ export function createServer(
       annotations: { title: "Apply for leave", ...WRITE_ANNOTATIONS },
     },
     async (args) =>
-      forChild(args.student, async (about) => (await overWriteLimit(vaultOf(env), LEAVE_APPLICATIONS)) ?? withAccess(env, origin, (a) => applyLeaveWith(a, vaultOf(env), args, about))),
+      forChild(args.student, vaultOf(env), async (about) => (await overWriteLimit(vaultOf(env), LEAVE_APPLICATIONS)) ?? withAccess(env, origin, (a) => applyLeaveWith(a, vaultOf(env), args, about))),
   );
 
   server.registerTool(
