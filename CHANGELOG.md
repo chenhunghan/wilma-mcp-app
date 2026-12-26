@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.9.0...wilma-mcp-app-v0.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* know an application that waits for its decision ([#42](https://github.com/chenhunghan/wilma-mcp-app/issues/42)) ([f2cd398](https://github.com/chenhunghan/wilma-mcp-app/commit/f2cd3984e1ce9d27576098d8c0797c9b03b1a9f2))
+
 ## [0.9.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.8.0...wilma-mcp-app-v0.9.0) (2026-12-26)
 
 
