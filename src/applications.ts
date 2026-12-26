@@ -118,7 +118,7 @@ export const isoDates = (text: string): string =>
   });
 
 type Row = Record<string, string>;
-/** `waiting`: an application whose decision Wilma leaves empty, also of pictures, with no day of a decision either */
+/** `waiting`: an application with nothing about a decision, as Wilma shows one that waits: only the school, the form and the application's date */
 interface Listed {
   row: Row;
   waiting: boolean;
@@ -148,7 +148,7 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Listed[]; un
     cells.forEach((cell, i) => cell && (row[columns[i]] = DATES.includes(columns[i]) || ONLY_DATES.test(cell) ? isoDates(cell) : cell));
     // Nothing in the cell, also no picture. A row without a decision's words is read only with an application.
     const bare = !$(elements[columns.indexOf("decision")]).children().length;
-    const waiting = bare && !row.decision && !row.decided && !row.valid;
+    const waiting = bare && columns.includes("decided") && Object.keys(row).every((name) => ["school", "form", "applied"].includes(name));
     if (cells.length === columns.length && (row.form || row.decision) && !$(tr).children("[colspan], [rowspan]").length) read.push({ row, waiting });
     else unread += 1;
   }

@@ -39,6 +39,17 @@ describe("applications and decisions", () => {
     expect(data.applications[0].waiting).toBe(waiting || undefined);
   });
 
+  it.each([
+    ["the day under a heading that isn't known", ["Application", "Decision", "Decision date", "Date of decision"], ["Vapaa", "", "", "4.9.2026"]],
+    ["the day under a repeated heading", ["Application", "Decision", "Decision date", "Decision date"], ["Vapaa", "", "", "4.9.2026"]],
+    ["the decision under a repeated heading", ["Application", "Decision", "Decision", "Decision date"], ["Vapaa", "", "Myönnetty", ""]],
+    ["no column for the day", ["Application", "Decision"], ["Vapaa", ""]],
+  ])("doesn't say so of a row in a list built in another way: %s", async (_what, head, cells) => {
+    const { data } = await list({ body: table([cells], head) });
+    expect(data.applications).toHaveLength(1);
+    expect(data.applications[0]).not.toHaveProperty("waiting");
+  });
+
   it("doesn't say so on a page that ended in the middle", async () => {
     const { said } = await list(listPage().replace("</html>", ""));
     expect(said).toContain('"applied":"2026-12-20"');
