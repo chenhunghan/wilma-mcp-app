@@ -15,6 +15,8 @@ import { TEST_PIN } from "./support/worker.js";
 type Call = [tool: string, args?: Record<string, unknown>];
 const aino = { student: "Aino" };
 
+const LEAVE = { ...aino, form: "Exemption from schoolwork", from: day(20), to: day(21), reason: "Matka", guardian: "Liisa Virtanen" };
+
 /** Every tool, in an order that reads what an earlier call changed. */
 const CALLS: Call[] = [
   ["wilma_account"],
@@ -49,6 +51,8 @@ const CALLS: Call[] = [
   ["wilma_report_absence", { ...aino, date: day(0), reason: "83", text: "Kuumetta <38°> & yskää" }],
   ["wilma_applications", aino],
   ["wilma_leave_form", aino],
+  ["wilma_apply_leave", { ...LEAVE, reason: "Matka isovanhempien luo\n& häät <3" }],
+  ["wilma_applications", aino],
   ["wilma_reply_form", { ...aino, message_id: 601 }],
   ["wilma_send_reply", { ...aino, message_id: 601, mode: "discussion", text: "Kiitos! Äiti\n\nTulemme klo 9 & ajoissa." }],
   ["wilma_reply_form", { ...aino, message_id: 602 }],
@@ -73,6 +77,11 @@ const MISTAKES: Call[] = [
   ["wilma_absence_form", { student: "Eetu" }],
   ["wilma_applications", { student: "Eetu" }],
   ["wilma_leave_form", { student: "Eetu" }],
+  // The second one that day; for a school without the page; with a guardian and an argument that the form doesn't have
+  ["wilma_apply_leave", LEAVE],
+  ["wilma_apply_leave", { ...LEAVE, student: "Eetu" }],
+  ["wilma_apply_leave", { ...LEAVE, guardian: "Pekka Virtanen" }],
+  ["wilma_apply_leave", { ...LEAVE, details: "Kaksi matkaa" }],
   ["wilma_report_absence", { ...aino, date: day(3), reason: "83" }],
   ["wilma_answer_invitation", { ...aino, message_id: 603, action: "apply", slot_id: "32", start: `${day(10)} 15:00` }],
   // A link in a bulletin to a file that's gone
@@ -97,6 +106,7 @@ const same = (value: unknown, { origin }: Side): unknown =>
     JSON.stringify(value ?? null)
       .replaceAll(origin, "https://server.example")
       .replace(/signin\?t=[\w.-]+/g, "signin?t=LINK")
+      .replace(/( at |looked_after \\")\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+0[23]:00/g, "$1SENT")
       .replace(/(generatedAt\\":\\")[^\\]+/g, "$1NOW"),
   );
 

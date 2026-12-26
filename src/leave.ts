@@ -1,18 +1,27 @@
 /**
  * Applying for leave from school that's known in advance, such as a trip:
  * Helsinki's "Lyhytaikainen poissaolo koulutyöstä" ("Exemption from
- * schoolwork"). Reads only: what the form asks.
+ * schoolwork").
  *
  * Each city makes its own forms and numbers them, so the form is found by its
  * whole name on "Applications and decisions", and its fields by kind and
- * label. A form built in another way is told, not guessed at.
+ * label. A form built in another way is told, not guessed at, and never sent.
+ *
+ * The apply tool reads the form again and posts it once, as Wilma's page
+ * would. Wilma shows a saved form again, so a form that comes back says
+ * nothing by itself: "done" needs the saved application, or one more on the
+ * list. The vault holds a second application back (Vault.claimLeave).
  */
+import { finnishDateString, SessionEndedError, type WilmaSession } from "@wilm-ai/wilma-client/core";
+import { WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { Cheerio } from "cheerio";
+import { load, type Cheerio, type CheerioAPI } from "cheerio";
 import { z } from "zod";
-import { readForm, type AnyNode, type WilmaForm } from "../node_modules/@wilm-ai/wilma-client/dist/parsers/forms.js";
-import { childOf, decisionsPage, readPage, sameName, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
+import { pageErrors, readForm, setField, type AnyNode, type WilmaForm } from "../node_modules/@wilm-ai/wilma-client/dist/parsers/forms.js";
+import { childOf, decisionsPage, isoDates, readPage, sameName, undecided, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
+import type { Vault } from "./vault.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
+import { MaybeSentError, NOTHING_SENT, sendOnce, writeError } from "./writes.js";
 
 /** The names of the forms that this server knows, seen in Helsinki. */
 const LEAVE_FORMS = ["Lyhytaikainen poissaolo koulutyöstä", "Exemption from schoolwork"];
@@ -22,6 +31,23 @@ const GUARDIANS_NAME = /\bname of the guardian\b|\bhuoltajan nimi\b/i;
 const INSTRUCTIONS = ["Instructions", "Ohjeet"];
 
 export const leaveFormSchema = z.object({ student: z.string().min(1).describe("The child: name or student number.") });
+
+const MAX_DAYS = 31;
+const dayArg = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+// Strict: an argument that the form has no field for would otherwise be left out without a word
+export const applyLeaveSchema = z.strictObject({
+  student: z.string().min(1).describe("The child: name or student number."),
+  form: z.string().min(1).describe("The form's name, as wilma_leave_form gave it."),
+  from: dayArg.describe("YYYY-MM-DD: the first day of absence."),
+  to: dayArg.describe("YYYY-MM-DD: the last day of absence; for one day, the same day."),
+  reason: z.string().min(1).max(2000).describe("In the words the user agreed to."),
+  guardian: z.string().min(1).describe("The name of the guardian applying, as wilma_leave_form gave it."),
+  looked_after: z
+    .string()
+    .optional()
+    .describe("Only when an answer asked for it: the time it gave, once the user has looked in Wilma since and wants this application sent too."),
+});
 
 interface Asked {
   name: string;
@@ -118,4 +144,118 @@ export async function leaveFormWith(access: Access, { student }: z.infer<typeof 
     ...(read.guardian ? { guardian: read.guardian } : {}),
     ...(read.differs.length ? { notes: [`The form isn't built as this server knows it: ${read.differs.join("; ")}.`] } : {}),
   });
+}
+
+const IN_WILMA = "Applications and decisions (Hakemukset ja päätökset)";
+
+/** Why these can't be sent, before Wilma is asked for anything; null when they can. */
+function wrongArguments({ from, to, reason }: z.infer<typeof applyLeaveSchema>, today: string): string | null {
+  const days = [from, to].map((day) => new Date(`${day}T12:00:00Z`));
+  for (const [i, day] of [from, to].entries()) {
+    if (Number.isNaN(days[i].getTime()) || !days[i].toISOString().startsWith(day)) return `There's no day ${day}.`;
+  }
+  if (to < from) return `The last day (${to}) is before the first (${from}).`;
+  if (from < today) return `The first day (${from}) has passed: today is ${today}.`;
+  if (days[1].getTime() - days[0].getTime() >= MAX_DAYS * 86_400_000) return `This server applies for at most ${MAX_DAYS} days at once. The user can apply for more in Wilma: ${IN_WILMA}.`;
+  if (!reason.trim()) return "The application needs a reason.";
+  if (/(?![\n\r\t])[\p{Cc}\p{Cs}]/u.test(reason)) return "The reason has characters that a form can't take.";
+  return null;
+}
+
+/** Whether Wilma's answer shows this application saved: this form's, with a number of its own and what was sent. */
+function showsSaved($: CheerioAPI, url: string, link: NewForm, session: WilmaSession, sent: [string, string][]): boolean {
+  const found = $("form").filter((_, f) => $(f).find('input[name="formid"]').attr("value") === link.id);
+  if (!URL.parse(found.attr("action") ?? "", url)?.pathname.startsWith(session.getPrefixedPath("/forms/"))) return false;
+  const { fields } = readForm($, found, url);
+  const value = (name: string) => fields.filter(([n]) => n === name).map(([, v]) => v).join("\n");
+  return /^[1-9]\d*$/.test(value("editid")) && sent.every(([name, v]) => sameName(isoDates(value(name)), isoDates(v)));
+}
+
+export async function applyLeaveWith(
+  access: Access,
+  vault: Pick<Vault, "claimLeave" | "settleLeave">,
+  args: z.infer<typeof applyLeaveSchema>,
+  now: () => Date = () => new Date(),
+): Promise<CallToolResult> {
+  const no = (why: string) => textResult(`${why} ${NOTHING_SENT}`, true);
+  const wrong = wrongArguments(args, finnishDateString(now()));
+  if (wrong) return no(wrong);
+  const reason = args.reason.trim().replace(/\r\n?|\n/g, "\r\n"); // as browsers send lines
+
+  const { who, session } = await childOf(access, args.student);
+  const list = await decisionsPage(session);
+  if (typeof list === "string") return no(list);
+  const link = chooseLeaveForm(list.forms);
+  if (typeof link === "string") return no(link);
+  if (!sameName(link.name, args.form)) return no(`Wilma's leave form for this child is "${link.name}", not "${args.form}". Show the user which form it is.`);
+  const page = await readPage(session, link.path);
+  const mark = session.sessionMark;
+  const read = readLeaveForm(page, link, who.name);
+  if (!read) return no(`Wilma didn't show the leave form "${link.name}" where its link leads.`);
+  if (read.differs.length) return no(`The form isn't built as this server knows it: ${read.differs.join("; ")}. The user can apply in Wilma: ${IN_WILMA}.`);
+  if (!read.guardian) return no(`Wilma hasn't filled in the guardian's name on the form. The user can apply in Wilma: ${IN_WILMA}.`);
+  if (!sameName(read.guardian, args.guardian)) return no(`On Wilma's form the guardian applying is ${read.guardian}, not ${args.guardian}. Show the user whose name it has.`);
+  const [first, last, why, guardian] = read.asks;
+  if (why.maxLength && reason.length > why.maxLength) return no(`The form takes a reason of at most ${why.maxLength} characters.`);
+
+  const written: [string, string][] = [
+    [first.name, finnishDay(args.from)],
+    [last.name, finnishDay(args.to)],
+    [why.name, reason],
+  ];
+  const button = read.form.buttons.find((b) => b.name === "savebtn")!;
+  const fields = [...written.reduce((all, [name, value]) => setField(all, name, value), read.form.fields), [button.name, button.value] as [string, string]];
+  const errorsBefore = pageErrors(page.$);
+  const undecidedBefore = undecided(list.page, link.name);
+
+  const key = `${session.origin}/${who.studentNumber}/${link.id}`;
+  const claim = await vault.claimLeave(key, args.looked_after?.trim() || undefined);
+  if (!claim.ok) return textResult(heldBack(who.name, claim.last), true);
+
+  try {
+    const seen = await sendOnce(async () => {
+      if (session.sessionMark !== mark) throw new SessionEndedError("The Wilma session changed after the form was read; nothing was sent.");
+      const resp = await session.submit(read.form.action, fields);
+      // The library has checked that the session is alive before it returns a 403
+      if (resp.status === 403 || resp.status === 429) throw new WriteRefusedError(`Wilma answered HTTP ${resp.status}; nothing was changed.`);
+      const $ = load(await resp.text());
+      if (resp.ok) {
+        const says = pageErrors($);
+        const error = says !== errorsBefore ? says : null;
+        if (!error && showsSaved($, resp.url, link, session, [...written, [guardian.name, read.guardian]])) return "Wilma saved it, and showed it with these days and this reason.";
+        if (error && readLeaveForm({ $, url: resp.url, whole: true }, link, who.name)?.differs.length === 0) throw new WriteRefusedError(`Wilma didn't take the application: ${error}`);
+      }
+      const after = await decisionsPage(session);
+      const undecidedAfter = typeof after === "string" ? null : undecided(after.page, link.name);
+      if (undecidedBefore !== null && undecidedAfter !== null && undecidedAfter > undecidedBefore) {
+        return `Wilma's list now has one more application on this form that waits for a decision. The list doesn't show the days, so ask the user to check them in Wilma: ${IN_WILMA}.`;
+      }
+      throw new WriteUnconfirmedError("Wilma didn't show whether it took the application.");
+    });
+    // Its outcome is known, whatever happens to the note about it: without the note, the next one is held back
+    await vault.settleLeave(key, claim.at, true).catch(() => undefined);
+    return json({ student: who, done: true, form: link.name, from: args.from, to: args.to, reason: args.reason.trim(), guardian: read.guardian, seen });
+  } catch (err) {
+    if (!(err instanceof MaybeSentError || err instanceof WriteUnconfirmedError)) await vault.settleLeave(key, claim.at, false).catch(() => undefined);
+    const answer = writeError(
+      err,
+      "the application",
+      `Ask the user to look in Wilma: ${IN_WILMA}. wilma_applications shows the same list. If it isn't on the list yet, it may still have arrived.`,
+    );
+    if (answer) return answer;
+    throw err;
+  }
+}
+
+/** "2027-01-07" → "07.01.2027", as the date picker on Wilma's page writes it. */
+const finnishDay = (iso: string) => iso.split("-").reverse().join(".");
+
+function heldBack(child: string, last: { at: string; sent: boolean } | null): string {
+  if (!last) return `This server knows of no earlier application on this form for this child, so leave looked_after out. ${NOTHING_SENT}`;
+  return [
+    last.sent
+      ? `This server sent an application on this form for ${child} at ${last.at}.`
+      : `This server started to send an application on this form for ${child} at ${last.at}, and it isn't known whether Wilma took it.`,
+    `This one wasn't sent. First ask the user to look in Wilma: ${IN_WILMA}. If they have looked and want this one sent too, such as for a second trip, call this again with looked_after "${last.at}".`,
+  ].join(" ");
 }

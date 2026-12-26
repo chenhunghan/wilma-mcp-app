@@ -409,7 +409,7 @@ function render(env: Env, id: string, tx: SignInTransaction, problem?: Problem):
     const itself = c.assistant ? "" : `It calls itself “${escapeHtml(c.name.slice(0, 60))}”. `;
     return show(
       `Let ${c.assistant ?? (c.ownComputer ? "an app on this computer" : c.host)} read your Wilma?`,
-      `<p>It can also send messages and report absences.</p>
+      `<p>It can also send messages, report absences and apply for leave.</p>
 ${sure ? `<p>${itself}Only if you just asked for this${c.assistant ? ` in ${c.assistant}` : ""}.</p>` : `<p class="warn">We don't know this app. ${itself}Go on only if you're setting it up yourself.</p>`}
 ${form(`${fields}<div class="end"><button class="go">Allow</button>${forgot || `<a class="quiet" href="/no">No</a>`}</div>`)}`,
     );

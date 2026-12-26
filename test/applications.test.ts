@@ -43,6 +43,11 @@ describe("applications and decisions", () => {
     expect(data.applications).toEqual([{ form: "Vapaa", decision: "Kyllä Laine", Info: "a", "Info 2": "b" }]);
   });
 
+  it("takes a heading for a word, also one that JavaScript's objects have", async () => {
+    const { data } = await list({ body: table([["Trip", "Yes", "a"]], ["Application", "Decision", "constructor"]) });
+    expect(data.applications).toEqual([{ form: "Trip", decision: "Yes", constructor: "a" }]);
+  });
+
   it("keeps every cell when a heading reads like the name for a repeated one", async () => {
     const { data } = await list({ body: table([["Trip", "Yes", "a", "b", "c"]], ["Application", "Decision", "Info", "Info", "Info 2"]) });
     expect(Object.values(data.applications[0])).toEqual(["Trip", "Yes", "a", "b", "c"]);

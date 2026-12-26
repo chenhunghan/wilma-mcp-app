@@ -13,6 +13,7 @@
  * Objects). A plain class over a storage interface, so it's testable in Node.
  */
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
+import { finnishDateString, finnishIsoString } from "@wilm-ai/wilma-client/core";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
 import { CODE_MS } from "./totp.js";
 import { sessionKeyV2 } from "./vendor/wilmai/session-keys.js";
@@ -46,6 +47,18 @@ export interface LoginInfo {
   twoStep: "none" | "key" | "code";
   savedAt: number;
 }
+
+/** The last application for leave that was started for a child on a form. */
+export interface LeaveSent {
+  /** Finnish time to the second, which names it */
+  at: string;
+  /** Wilma has it. False also while it's being sent, and for good when nobody knows. */
+  sent: boolean;
+  /** The one before, to go back to when Wilma didn't take this one */
+  before?: LeaveSent;
+}
+
+export type LeaveClaim = { ok: true; at: string } | { ok: false; last: Pick<LeaveSent, "at" | "sent"> | null };
 
 /** A sign-in in progress on the authorize page or a one-time sign-in page. */
 export interface SignInTransaction {
@@ -272,6 +285,38 @@ export class Vault {
     });
   }
 
+  // ── Applications for leave ────────────────────────
+
+  /**
+   * Takes the turn to send one application for `who` (a child on a form), kept
+   * until settleLeave says how it ended. Refused while another one's outcome
+   * isn't known, or on the day one was sent, unless `lookedAfter` names that
+   * one: the user has looked in Wilma since. It then counts once.
+   */
+  claimLeave(who: string, lookedAfter?: string): Promise<LeaveClaim> {
+    return this.serial(async () => {
+      const last = await this.storage.get<LeaveSent>(`leave:${who}`);
+      const now = new Date(this.now());
+      const at = finnishIsoString(now);
+      const holds = lookedAfter === undefined ? last && (!last.sent || last.at.startsWith(finnishDateString(now))) : last?.at !== lookedAfter;
+      if (holds || last?.at === at) return { ok: false, last: last ? { at: last.at, sent: last.sent } : null };
+      await this.storage.put<LeaveSent>(`leave:${who}`, { at, sent: false, ...(last && { before: { at: last.at, sent: last.sent } }) });
+      return { ok: true, at };
+    });
+  }
+
+  /** How the application claimed at `at` ended: Wilma has it, or nothing was sent. Not called when nobody knows. */
+  settleLeave(who: string, at: string, sent: boolean): Promise<void> {
+    return this.serial(async () => {
+      const key = `leave:${who}`;
+      const last = await this.storage.get<LeaveSent>(key);
+      if (last?.at !== at) return;
+      if (sent) await this.storage.put<LeaveSent>(key, { at, sent });
+      else if (last.before) await this.storage.put<LeaveSent>(key, last.before);
+      else await this.storage.delete(key);
+    });
+  }
+
   /**
    * Reserves one Wilma login from a sign-in page before it's made, so parallel
    * requests can't run more than the limits: 5 per sign-in, 5 per one-time
@@ -489,7 +534,8 @@ export class Vault {
   /**
    * Settings' Forget: the login, plus everything that could still bring a
    * password back or start a sign-in: sign-ins in progress (one at the code
-   * step holds the password) and unused sign-in links.
+   * step holds the password) and unused sign-in links. And when leave was
+   * applied for, which names the child by its number.
    */
   forgetLogin(): Promise<void> {
     return this.serial(async () => {
@@ -497,6 +543,7 @@ export class Vault {
       await this.storage.delete("login-rejected");
       await this.deleteAll("tx:");
       await this.deleteAll("link:");
+      await this.deleteAll("leave:");
     });
   }
 

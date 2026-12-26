@@ -1,11 +1,11 @@
 /**
  * What the fake Wilma shows about two children, and one file on another site
  * that a bulletin links to. The people are made up; the pages have the parts
- * @wilm-ai/wilma-client reads. Messages, sign-ups and absence reports are
+ * @wilm-ai/wilma-client reads. Messages, sign-ups and applications are
  * remembered, since the client reads Wilma again after sending.
  */
 import { finnishDateString } from "@wilm-ai/wilma-client/core";
-import { LEAVE_ID, leavePage, listPage } from "../../test/support/application-pages.js";
+import { LEAVE_ID, ROWS, leavePage, listPage, table } from "../../test/support/application-pages.js";
 
 /** Another site, as a school's file service is */
 export const FILES_HOST = "files.example.fi";
@@ -42,6 +42,8 @@ export class FakeSchool {
   private replies: string[] = ["<p>Kyllä, eväät mukaan.</p>"];
   private chosen: string | null = null;
   private declined = false;
+  /** Children whose application for leave waits for a decision */
+  private leave: string[] = [];
 
   /** The other site: signed-out, so a Wilma cookie here is a leak */
   static files(request: Request): Response {
@@ -74,7 +76,7 @@ export class FakeSchool {
       this.sent.push({ path: url.pathname, fields });
       const form = Object.fromEntries(fields);
       if (form.formkey !== FORMKEY) return new Response("Bad form key", { status: 403 });
-      return this.submit(path, form);
+      return this.submit(path, form, child);
     }
     const api = /^GET \/api\/v1\/schedules\/timetable$/.test(route);
     if (api) return Response.json({ statusCode: 200, payload: timetable(url.searchParams.get("startdate")!, url.searchParams.get("enddate")!) });
@@ -138,7 +140,7 @@ export class FakeSchool {
         return child === EETU ? html("<h1>Tuntimerkinnät</h1>") : html(ABSENCE.replaceAll("{child}", child));
       case "/decisions":
         // Eetu's school doesn't show the page
-        return child === EETU ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child }));
+        return child === EETU ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child, body: table([...this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", "Exemption from schoolwork", finnish(day(0)), "", "", ""]), ...ROWS]) }));
       case `/forms/${LEAVE_ID}/new`:
         return whole(leavePage({ child }));
       case "/gradebook":
@@ -192,11 +194,15 @@ export class FakeSchool {
     return id === 666 ? new Response("Virhe", { status: 500 }) : null;
   }
 
-  private submit(path: string, form: Record<string, string>): Response {
+  private submit(path: string, form: Record<string, string>, child: string): Response {
     if (path.startsWith("/messages/collatedreply/")) this.replies.push(form.bodytext);
     else if (path === "/messages/compose") this.outbox.push({ id: 701 + this.outbox.length, subject: form.Subject });
     else if (path === "/attendance/savereport") return html(`<div class="alert-success">Poissaoloilmoitus tallennettu.</div>`);
-    else if (/^\/messages\/apply\/?$/.test(path)) {
+    else if (path === `/forms/${LEAVE_ID}/new`) {
+      this.leave.push(child);
+      const { pfield901: first, pfield902: last, pfield903: reason } = form;
+      return whole(leavePage({ child, editid: "777", first, last, reason: reason.replace(/&/g, "&amp;").replace(/</g, "&lt;") }));
+    } else if (/^\/messages\/apply\/?$/.test(path)) {
       if (form.action === "apply") this.chosen = form.apptId;
       if (form.action === "cancel") this.chosen = null;
       if (form.action === "dismiss") this.declined = true;

@@ -15,6 +15,7 @@ import { answerInvitationWith } from "../src/booking.js";
 import { duringCall } from "../src/call.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
+import { applyLeaveWith } from "../src/leave.js";
 import { sendMessageWith, sendReplyWith } from "../src/messaging.js";
 import { createServer } from "../src/server.js";
 import { handleSignInLink } from "../src/signin.js";
@@ -758,12 +759,17 @@ describe("a password that Wilma gives no yes or no to", () => {
 });
 
 const student = "Aino";
+const LEAVE = "an application for leave";
+const APPLICATION = { student, form: "Exemption from schoolwork", from: day(20), to: day(21), reason: "Matka", guardian: "Liisa Virtanen" };
+/** Each test sends its own first one */
+const NO_NOTES = { claimLeave: async () => ({ ok: true as const, at: "" }), settleLeave: async () => undefined };
 /** Every tool call that changes something in Wilma */
 const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
   "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),
   "an answer": (a) => sendReplyWith(a, { student, message_id: 602, mode: "private", text: "Selvä" }),
   "a sign-up": (a) => answerInvitationWith(a, { student, message_id: 603, action: "apply", slot_id: "31", start: `${day(10)} 14:00` }),
   "a refusal": (a) => answerInvitationWith(a, { student, message_id: 603, action: "decline" }),
+  [LEAVE]: (a) => applyLeaveWith(a, NO_NOTES, APPLICATION),
   "an absence report": (a) => reportAbsenceWith(a, { student, date: day(0), reason: "83" }),
 };
 
@@ -793,7 +799,16 @@ describe("Wilma's no to a form, and to the page that the form leads to", () => {
     return (content as { text: string }[])[0].text;
   }
 
-  it.each(Object.keys(FORMS))("is told apart: %s", async (form) => {
+  it("is told apart for an application for leave, where only a 403 and a 429 are sure", async () => {
+    for (const n of [400, 403, 404, 429, 500]) {
+      const after = await answered(LEAVE, true, status(n), `after ${n}`);
+      expect(after, `${n} on the page after`).toMatch(/may have gone through: don't send it again/);
+      const form = await answered(LEAVE, false, status(n), `form ${n}`);
+      expect(form, `${n} to the form`).toMatch(n === 403 || n === 429 ? /^Wilma refused it: Wilma answered HTTP/ : /may have gone through: don't send it again/);
+    }
+  });
+
+  it.each(Object.keys(FORMS).filter((form) => form !== LEAVE))("is told apart: %s", async (form) => {
     for (const n of [400, 403, 404, 429]) {
       const after = await answered(form, true, status(n), `after ${n}`);
       expect(after, `${n} on the page after`).toMatch(/may have gone through: don't send it again/);
@@ -822,6 +837,54 @@ describe("a session that ends while a form is sent", () => {
     expect(wilma.school.sent).toHaveLength(when === "after" ? 1 : 0);
     expect(answer).toMatch(when === "after" ? /may have gone through: don't send it again/ : /Nothing was sent to Wilma. Calling this again/);
     if (when === "after") expect(answer).not.toMatch(/nothing was sent/i);
+  });
+});
+
+describe("a session that ends while leave is applied for", () => {
+  async function ended(when: "form is read" | "before" | "after") {
+    const parent = { username: `leave ended ${when}`, password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    await signIn(vault, parent);
+    const claimLeave = vault.claimLeave.bind(vault);
+    vi.spyOn(vault, "claimLeave").mockImplementationOnce(async (...args) => {
+      // Another tool call finds the session ended, and logs in
+      if (when === "form is read") {
+        wilma.endSessions();
+        await withAccess(env, ORIGIN, homework);
+      }
+      return claimLeave(...args);
+    });
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const isForm = init.method === "POST" && new URL(url).pathname.startsWith("/!");
+      if (isForm && when === "before") wilma.endSessions();
+      const answer = await wilma.fetch(new Request(url, init));
+      if (!isForm || when !== "after") return answer;
+      // Wilma takes the form and leads to a page that asks for a login
+      wilma.endSessions();
+      return new Response(null, { status: 303, headers: { Location: "/!101/decisions" } });
+    });
+    const apply = async () => {
+      const { content } = await withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION));
+      return (content as { text: string }[])[0].text;
+    };
+    return { first: await apply(), wilma, apply };
+  }
+
+  it.each(["form is read", "before"] as const)("says that nothing was sent, and lets the next call send it: %s", async (when) => {
+    const { first, wilma, apply } = await ended(when);
+    expect(first).toMatch(/Nothing was sent to Wilma. Calling this again/);
+    expect(wilma.school.sent).toHaveLength(0);
+    if (when === "before") vi.stubGlobal("fetch", (url: string, init: RequestInit) => wilma.fetch(new Request(url, init)));
+    expect(await apply()).toContain('"done":true');
+    expect(wilma.school.sent).toHaveLength(1);
+  });
+
+  it("says that it may have been sent, and holds the next one back", async () => {
+    const { first, wilma, apply } = await ended("after");
+    expect(first).toMatch(/may have gone through: don't send it again/);
+    expect(first).not.toMatch(/nothing was sent/i);
+    expect(await apply()).toMatch(/isn't known whether Wilma took it/);
+    expect(wilma.school.sent).toHaveLength(1);
   });
 });
 

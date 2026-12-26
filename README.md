@@ -110,14 +110,14 @@ Your server has a Settings page at `/settings`, behind your PIN. There you can s
 **Can it change things in Wilma?** Yes, a few things, each only after you say yes:
 
 - **Event invitations**, such as parents' evenings and learning discussions. Your assistant shows you the free times, and books, cancels or declines only after you choose.
-- **Absence reports** ("Ilmoita poissaolosta"). Your assistant tells you the day Wilma will report and the reasons your school offers, then reports it. Wilma picks the day, not the assistant: today until 12:00, tomorrow after that. Leave known in advance, such as a trip, you apply for in Wilma yourself.
-
+- **Absence reports** ("Ilmoita poissaolosta"). Your assistant tells you the day Wilma will report and the reasons your school offers, then reports it. Wilma picks the day, not the assistant: today until 12:00, tomorrow after that.
+- **Leave known in advance**, such as a trip, if your school's form is the one used in Helsinki ("Lyhytaikainen poissaolo koulutyöstä"). Your assistant shows you the form, the days, the reason and the guardian's name, then sends the application. The school decides. Nobody has sent this form from here to a real school yet, so look in Wilma after the first one. For a second application for the same child on the same day, your assistant first asks you to look in Wilma, so that nothing is sent twice.
 - **Answers to messages.** Your assistant shows you the text and who will see it, because Wilma decides: an ordinary message gets a private answer to its sender, while in an open discussion everyone on the thread sees your answer.
 - **New messages** to your child's teachers, the class teacher, "all teachers" groups or the other guardians, from Wilma's own list for your child. Your assistant shows you the recipients as Wilma names them, the subject and the text first.
 
 Apps ask you before each one, and your server sends each once, never again on its own. Everything else is read-only.
 
-**Can it help with applications, such as leave for a trip?** It reads them, and you apply in Wilma yourself (*Hakemukset ja päätökset*). Your assistant can show your applications, the school's decisions and which applications Wilma offers. It can also show what the leave form asks, if your school's form has the name it has in Helsinki ("Lyhytaikainen poissaolo koulutyöstä"). This was made from Helsinki's pages. If your Wilma looks different, your assistant says that it didn't understand the page.
+**Can it show our applications and the school's decisions?** Yes, from Wilma's page *Hakemukset ja päätökset*, and which applications Wilma offers. For leave it can also apply (see above); for anything else you apply in Wilma yourself. This was made from Helsinki's pages. If your Wilma looks different, your assistant says that it didn't understand the page.
 
 **Some schools don't answer.** Some cities' Wilmas answer only from Cloudflare's data center in Helsinki. Your server is set to run there. If Cloudflare moves it for a while, the assistant says to try again in a few minutes.
 
@@ -127,6 +127,7 @@ This is about the Cloudflare version. [SECURITY.md](SECURITY.md#on-your-own-comp
 
 - The Wilma password, the authenticator key and the session are sealed with AES-GCM in a Durable Object in **your** Cloudflare account. The password goes only to your school's Wilma: the sign-in page accepts only `*.inschool.fi` addresses, where every listed Wilma is.
 - With a saved authenticator key, the server holds both of your Wilma factors. Whoever controls your Cloudflare account or this Worker's code could log in as you. The generated encryption key sits in the same account, so it only protects against a leak of the stored data alone. Saving the key is optional: without it, you get a sign-in link whenever Wilma asks for a code.
+- After an application for leave, the server also keeps when it was sent, with the child's number in Wilma and the form's, to hold back a second one. Deleting the Wilma login in Settings deletes that too.
 - Sign-in limits: 5 wrong PINs per network lock that network out for 15 minutes. 50 wrong PINs from everyone together refuse every PIN for 24 hours from the first; connected apps keep working, and changing `OWNER_PIN` ends it. A sign-in link asks for the PIN too when a Wilma login is already saved, and links made before that login stop working. Wilma logins from the sign-in pages: 5 per sign-in or link, 10 per 15 minutes in all. After Wilma refuses the saved password, tools stop using it until you sign in again.
 - A disconnected assistant is refused at once, even if it was renewing its access at that moment.
 - Automatic updates install new releases from this repository. Whoever controls it could change the code that holds your Wilma password, so turn them on only if you trust it, and look at what changed in the release notes.

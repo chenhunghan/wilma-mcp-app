@@ -28,6 +28,8 @@ export interface WriteBudget {
 export const INVITATION_ANSWERS: WriteBudget = { bucket: "invitation-answers", limit: 20, label: "invitation answers" };
 // A family reports a sick child once a day; 10 leaves room for several children and a corrected retry.
 export const ABSENCE_REPORTS: WriteBudget = { bucket: "absence-reports", limit: 10, label: "absence reports" };
+// Leave is rare; as for absences.
+export const LEAVE_APPLICATIONS: WriteBudget = { bucket: "leave-applications", limit: 10, label: "applications for leave" };
 // Answers and new messages both reach a teacher's inbox: one budget for the two.
 export const MESSAGES: WriteBudget = { bucket: "messages", limit: 20, label: "messages and answers" };
 

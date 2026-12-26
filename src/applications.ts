@@ -93,21 +93,21 @@ function newForms({ $, url }: Page, session: WilmaSession): NewForm[] {
  * them; Finnish from the guide of a school in Kotka (2024). Any other column
  * keeps Wilma's own heading.
  */
-const COLUMNS: Record<string, string> = {
-  school: "school", koulu: "school",
-  application: "form", hakemus: "form",
-  "application date": "applied", "hakemuksen pvm": "applied",
-  decision: "decision", päätös: "decision",
-  "decision date": "decided", "päätöksen päivämäärä": "decided",
-  "decision valid": "valid", "päätöksen voimassaolo": "valid",
-};
+const COLUMNS = new Map([
+  ["school", "school"], ["koulu", "school"],
+  ["application", "form"], ["hakemus", "form"],
+  ["application date", "applied"], ["hakemuksen pvm", "applied"],
+  ["decision", "decision"], ["päätös", "decision"],
+  ["decision date", "decided"], ["päätöksen päivämäärä", "decided"],
+  ["decision valid", "valid"], ["päätöksen voimassaolo", "valid"],
+]);
 const DATES = ["applied", "decided", "valid"];
 
 /** What Wilma writes instead of a list, from Parkano's guide (2017). Its English words haven't been seen. */
 const EMPTY = "Opiskelijalla ei ole hakemuksia tai päätöksiä.";
 
 /** "3.9.2026 – 4.9.2026" → "2026-09-03 – 2026-09-04"; a day that doesn't exist, such as 31.2., stays as Wilma wrote it. */
-const isoDates = (text: string): string =>
+export const isoDates = (text: string): string =>
   text.replace(/(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)/g, (written, d: string, m: string, y: string) => {
     const iso = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
     const date = new Date(`${iso}T12:00:00Z`);
@@ -124,7 +124,7 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Row[]; unrea
   const columns: string[] = [];
   for (const [i, th] of $(rows[at]).children("th").toArray().entries()) {
     const heading = wordsOf($(th));
-    const name = COLUMNS[heading.toLowerCase()] ?? (heading || `column ${i + 1}`);
+    const name = COLUMNS.get(heading.toLowerCase()) ?? (heading || `column ${i + 1}`);
     let own = name;
     for (let n = 2; columns.includes(own); n += 1) own = `${name} ${n}`;
     columns.push(own);
@@ -195,20 +195,31 @@ export async function decisionsPage(session: WilmaSession): Promise<{ page: Page
   return { page, forms: newForms(page, session) };
 }
 
+/** The page's one list. Null when there's none that's understood, or two: it isn't known what each holds, or whether a row is in both. */
+function readList({ $ }: Page): { rows: Row[]; unread: number; saysEmpty: boolean } | null {
+  const lists = $("table").toArray().map((el) => readTable($, $(el))).filter((list) => list !== null);
+  if (lists.length) return lists.length === 1 ? { ...lists[0], saysEmpty: false } : null;
+  const saysEmpty = $("main p, main div, main td").toArray().some((el) => sameName(wordsOf($(el)), EMPTY));
+  return saysEmpty ? { rows: [], unread: 0, saysEmpty } : null;
+}
+
+/** How many applications on this form have no decision; null when the page isn't sure to show them all. */
+export function undecided(page: Page, form: string): number | null {
+  const list = readList(page);
+  if (!list || list.unread || !page.whole) return null;
+  return list.rows.filter((row) => row.form && sameName(row.form, form) && !row.decision).length;
+}
+
 export async function applicationsWith(access: Access, { student }: z.infer<typeof applicationsSchema>): Promise<CallToolResult> {
   const { who, session } = await childOf(access, student);
   const found = await decisionsPage(session);
   if (typeof found === "string") return textResult(found, true);
   const { page, forms } = found;
-  const { $ } = page;
   const notes: string[] = [];
 
-  const lists = $("table").toArray().map((el) => readTable($, $(el))).filter((list) => list !== null);
-  // Of two lists it isn't known what each holds, or whether a row is in both
-  const list = lists.length === 1 ? lists[0] : null;
-  const { rows, unread } = list ?? { rows: [], unread: 0 };
-  const saysEmpty = !lists.length && $("main p, main div, main td").toArray().some((el) => sameName(wordsOf($(el)), EMPTY));
-  const known = list !== null || saysEmpty;
+  const list = readList(page);
+  const { rows, unread, saysEmpty } = list ?? { rows: [], unread: 0, saysEmpty: false };
+  const known = list !== null;
   if (!known) notes.push("The page's list wasn't understood, so this child may have applications and decisions that aren't here. The user can look in Wilma.");
   else if (saysEmpty) notes.push(`Wilma says: "${EMPTY}"`);
   else if (!rows.length && !unread && page.whole) notes.push("Wilma's list has no rows.");

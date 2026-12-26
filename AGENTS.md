@@ -40,6 +40,6 @@ for developers.
   `test/support/no-internet.mjs`, so it can't reach a real Wilma.
 - The 4-character PIN minimum is the owner's decision.
 - Tools that change Wilma (`wilma_answer_invitation`, `wilma_report_absence`,
-  `wilma_send_reply`, `wilma_send_message`) go through `src/writes.ts`: `WRITE_ANNOTATIONS`, an hourly budget per kind,
-  and `writeError`. A send tool reads Wilma's form again, checks what the
+  `wilma_apply_leave`, `wilma_send_reply`, `wilma_send_message`) go through
+  `src/writes.ts`: `WRITE_ANNOTATIONS`, an hourly budget per kind, and `writeError`. A send tool reads Wilma's form again, checks what the
   user agreed to against it, and never retries a write.
