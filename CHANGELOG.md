@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.8.0...wilma-mcp-app-v0.9.0) (2026-12-26)
+
+
+### Features
+
+* apply for leave ([#39](https://github.com/chenhunghan/wilma-mcp-app/issues/39)) ([e307087](https://github.com/chenhunghan/wilma-mcp-app/commit/e307087a5d4290f29430fe5002d851b4ced8c344))
+
 ## [0.8.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.2...wilma-mcp-app-v0.8.0) (2026-12-26)
 
 
