@@ -78,6 +78,13 @@ async function browse(handle: (r: Request, env: Env) => Promise<Response>, env: 
   return { first, send };
 }
 
+/** The same form twice at once: either click may finish first. The one that did, then the other. */
+async function clickTwice(send: (fields: Record<string, string>) => Promise<Response>, fields: Record<string, string>): Promise<[Response, Response]> {
+  const [a, b] = await Promise.all([send(fields), send(fields)]);
+  expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
+  return a.ok ? [a, b] : [b, a];
+}
+
 const connect = (env: Env) => browse(handleAuthorize, env, "/authorize?response_type=code");
 /** One input of a page */
 const field = (html: string, id: string) => new RegExp(`<input id="${id}"[^>]*>`).exec(html)![0];
@@ -165,8 +172,8 @@ describe("every page", () => {
     const { send } = await connect(env);
     await send({ pin: PIN });
     await send({ school: "Helsingin kaupunki" });
-    const [, second] = await Promise.all([send(login), send(login)]);
-    await see(second!, "Clicked twice");
+    const [, second] = await clickTwice(send, login);
+    await see(second, "Clicked twice");
 
     const locked = await connect(setup().env);
     let last!: Response;
@@ -271,7 +278,7 @@ describe("every page", () => {
     await see(send({ other: "yes" }), "2 School");
     await see(send({ school: "Espoon kaupunki" }), "3 Log in");
     const other = { at: "https://espoo.inschool.fi", username: "matti", password: "pw-2" };
-    const [done, twice] = await Promise.all([send(other), send(other)]);
+    const [done, twice] = await clickTwice(send, other);
     expect(await see(done, "4 Done")).toContain("<h1>Done, you&#39;re logged in</h1>");
     expect(await vault.loadLogin()).toMatchObject({ baseUrl: "https://espoo.inschool.fi", username: "matti" });
     // A link from the chat can't switch accounts: start again in Settings
