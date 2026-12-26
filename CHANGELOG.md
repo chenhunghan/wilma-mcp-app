@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.2...wilma-mcp-app-v0.8.0) (2026-12-26)
+
+
+### Features
+
+* read applications and decisions, and what the leave form asks ([#37](https://github.com/chenhunghan/wilma-mcp-app/issues/37)) ([361f5a2](https://github.com/chenhunghan/wilma-mcp-app/commit/361f5a2e6a1def5a068091b9747ccbd2fae7e560))
+
 ## [0.7.2](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.1...wilma-mcp-app-v0.7.2) (2026-12-26)
 
 

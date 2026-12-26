@@ -1,6 +1,6 @@
 {
   "name": "wilma-mcp-app",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "mcpName": "io.github.chenhunghan/wilma-mcp-app",
   "description": "MCP server for Wilma, the Finnish school system: ask Claude, ChatGPT, Muse or another AI assistant about lessons, homework, exams and messages. Runs on your own computer or in your own Cloudflare account. Built on WilmAI; unofficial.",
   "keywords": [
