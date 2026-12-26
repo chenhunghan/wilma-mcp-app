@@ -21,6 +21,11 @@ describe("docs/muse.md", () => {
   it("asks Muse to check the addresses before opening the sign-in link", () => {
     expect(guide).toContain("Before you open the sign-in link, check");
   });
+
+  it("asks for no allow-list, and still for a yes before anything is sent", () => {
+    expect(guide).not.toMatch(/allow-?list|\ballow\s+(these|it|them|all|the)\b/i);
+    expect(guide).toMatch(/changes something in Wilma needs the user's yes each\s+time/);
+  });
 });
 
 describe("what every assistant is told", () => {
@@ -29,6 +34,8 @@ describe("what every assistant is told", () => {
     const client = new Client({ name: "test", version: "1" });
     await Promise.all([createServer("test", {} as Env, "https://wilma.example").connect(here), client.connect(there)]);
     const { tools } = await client.listTools();
+    // Assistants get the list from the server. One in the guide misses what an update adds.
+    expect(tools.filter(({ name }) => guide.includes(name))).toEqual([]);
     for (const text of [client.getInstructions()!, guide]) {
       expect(text).toMatch(/be proactive/i);
       expect(text).toMatch(/without asking first/);

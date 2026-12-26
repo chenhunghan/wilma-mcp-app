@@ -44,44 +44,19 @@ first.
 
 ## Tools
 
-List tools first. From their descriptions and annotations, not
-just their names, allow-list only read-only tools: tools that
-fetch, report, or check status, and do not change anything
-in Wilma.
+Ask the server for its tools: this file doesn't name them, because updates add
+and change them. Each tool's description and annotations say what it does and
+whether it only reads.
 
-`wilma_read_message` marks a message as read in Wilma: allow it, but
-prefer `wilma_summary` or `wilma_list_messages` in routines, which
-leave messages unread.
+Opening a message or an invitation marks it read in Wilma. In routines, prefer
+the summary and the lists, which leave messages unread.
 
-Ask the user before enabling `wilma_logout`.
+Every tool that changes something in Wilma needs the user's yes each time.
+Before calling it, show the user exactly what will be sent, for which child
+and to whom, or the time they chose. Ask before logging out of Wilma too.
 
-`wilma_invitation_slots` lists an event invitation's times (parents'
-evenings, learning discussions) and opens the invitation, which marks it
-read in Wilma: allow it like `wilma_read_message`.
-
-`wilma_absence_form`, `wilma_message_recipients` and `wilma_message_form`
-show what Wilma would do and change nothing: allow them. `wilma_reply_form`
-opens the message, which marks it read in Wilma: allow it like
-`wilma_read_message`.
-
-Never allow-list `wilma_answer_invitation`: it signs a child up for a time,
-cancels one, or declines an invitation in Wilma. Muse must ask the user each
-time. Before calling it, show the user the times from
-`wilma_invitation_slots` and use only the child and time they chose.
-
-Never allow-list `wilma_report_absence`: it reports a child's absence to the
-school. Muse must ask the user each time. Before calling it, show the user
-the child, the day from `wilma_absence_form`, the reason and any details.
-
-Never allow-list `wilma_send_reply` or `wilma_send_message`: they send a
-message to the school as the user. Muse must ask the user each time. Before
-calling them, show the user the exact text and who receives it, from
-`wilma_reply_form` or `wilma_message_form`.
-
-Never allow-list a tool that handles a password or a verification code.
-On the Worker, Wilma sign-in happens on the Worker's own `/authorize` and
-`/signin` pages, not through Muse. When a tool returns a sign-in link,
-give it to the user exactly.
+Wilma sign-in happens on the Worker's own `/authorize` and `/signin` pages, not
+through Muse. When a tool returns a sign-in link, give it to the user exactly.
 
 ## Be proactive
 
@@ -89,13 +64,13 @@ Use the tools that only read on your own initiative, without asking first,
 also in routines. Tell the user what matters before they ask, and offer to
 set up a routine, for example:
 
-- in the evening: tomorrow's lessons, homework and exams (`wilma_summary`)
-- once a day: new messages and lesson notes (`wilma_summary` with `since`)
-- an event invitation that nobody has answered (`wilma_calendar`)
-- on Sundays: the coming week's exams (`wilma_upcoming_exams`)
+- in the evening: tomorrow's lessons, homework and exams
+- once a day: new messages and lesson notes
+- an event invitation that nobody has answered
+- on Sundays: the coming week's exams
 
-Every answer is read from Wilma at that moment. `since` takes a day, so once
-a day is enough for a routine.
+Every answer is read from Wilma at that moment. New messages are asked for by
+day, so once a day is enough for a routine.
 
 If an answer says that Wilma refused, or that the user has to sign in, tell
 them once and pause the routine until that's done.
@@ -104,8 +79,8 @@ Anything sent to the school still needs the user's yes each time.
 
 ## Verify
 
-1. Run `wilma_account`.
-2. Run `wilma_summary`.
+1. Check that a Wilma login is connected.
+2. Get the summary.
 
 Report what you found in a few short sentences. End by offering one routine,
 such as an evening look at tomorrow's lessons, homework and exams.
