@@ -762,7 +762,7 @@ const student = "Aino";
 const LEAVE = "an application for leave";
 const APPLICATION = { student, form: "Exemption from schoolwork", from: day(20), to: day(21), reason: "Matka", guardian: "Liisa Virtanen" };
 /** Each test sends its own first one */
-const NO_NOTES = { claimLeave: async () => ({ ok: true as const, at: "" }), settleLeave: async () => undefined };
+const NO_NOTES = { claimLeave: async () => ({ ok: true as const, id: "" }), settleLeave: async () => undefined };
 /** Every tool call that changes something in Wilma */
 const FORMS: Record<string, (access: WilmaAccess) => ReturnType<typeof sendMessageWith>> = {
   "a message": (a) => sendMessageWith(a, { student, to: ["r_teacher=456"], recipients: ["Korhonen Sari (KOR)"], subject: "Hammaslääkäri", text: "Aino tulee klo 10." }),

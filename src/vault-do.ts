@@ -40,8 +40,8 @@ export class WilmaVault extends DurableObject<Env> {
   claimLeave(who: string, login: number, lookedAfter?: string) {
     return this.vault.claimLeave(who, login, lookedAfter);
   }
-  settleLeave(who: string, at: string, sent: boolean) {
-    return this.vault.settleLeave(who, at, sent);
+  settleLeave(who: string, id: string, sent: boolean) {
+    return this.vault.settleLeave(who, id, sent);
   }
   reserveWilmaLogin(signIn: string, linkNonce?: string) {
     return this.vault.reserveWilmaLogin(signIn, linkNonce);

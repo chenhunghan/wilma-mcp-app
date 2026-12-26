@@ -305,10 +305,10 @@ export async function applyLeaveWith(
       throw new WriteUnconfirmedError("Wilma didn't show whether it took the application.");
     });
     // Its outcome is known, whatever happens to the note about it: without the note, the next one is held back
-    await vault.settleLeave(key, claim.at, true).catch(() => undefined);
+    await vault.settleLeave(key, claim.id, true).catch(() => undefined);
     return json({ student: who, done: true, form: link.name, from: args.from, to: args.to, reason: args.reason.trim(), guardian: read.guardian, seen });
   } catch (err) {
-    if (!(err instanceof MaybeSentError || err instanceof WriteUnconfirmedError)) await vault.settleLeave(key, claim.at, false).catch(() => undefined);
+    if (!(err instanceof MaybeSentError || err instanceof WriteUnconfirmedError)) await vault.settleLeave(key, claim.id, false).catch(() => undefined);
     const answer = writeError(
       err,
       "the application",

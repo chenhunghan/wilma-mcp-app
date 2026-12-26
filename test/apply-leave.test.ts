@@ -1,3 +1,4 @@
+import { finnishIsoString } from "@wilm-ai/wilma-client/core";
 import { describe, expect, it, vi } from "vitest";
 import { applyLeaveSchema, applyLeaveWith, forChild } from "../src/leave.js";
 import { Vault, type VaultStorage } from "../src/vault.js";
@@ -541,21 +542,23 @@ describe("a second application", () => {
     let now = NOON;
     const vault = vaultAt(() => now);
     const at: string[] = [];
+    const ids: string[] = [];
     for (let i = 0; i < count; i++) {
       now = later(i);
       const claim = await vault.claimLeave("aino", 0, at.at(-1));
       if (!claim.ok) throw new Error("no turn");
-      at.push(claim.at);
+      ids.push(claim.id);
+      at.push(finnishIsoString(now));
     }
     now = later(count);
-    return { vault, at, setNow: (to: Date) => (now = to), settle: (i: number, sent: boolean) => vault.settleLeave("aino", at[i], sent), next: () => vault.claimLeave("aino", 0) };
+    return { vault, at, setNow: (to: Date) => (now = to), settle: (i: number, sent: boolean) => vault.settleLeave("aino", ids[i], sent), next: () => vault.claimLeave("aino", 0) };
   }
 
   it("isn't let go by an earlier one that ends late", async () => {
     for (const sent of [true, false]) {
       const { at, settle, next } = await turns(2);
       await settle(0, sent);
-      expect(await next()).toEqual({ ok: false, last: { at: at[1], sent: false } });
+      expect(await next()).toMatchObject({ ok: false, last: { at: at[1], sent: false } });
     }
   });
 
@@ -564,7 +567,7 @@ describe("a second application", () => {
       const { at, settle, next } = await turns(3);
       await settle(0, true);
       for (const i of order) await settle(i, false);
-      expect(await next(), `${order}`).toEqual({ ok: false, last: { at: at[0], sent: true } });
+      expect(await next(), `${order}`).toMatchObject({ ok: false, last: { at: at[0], sent: true } });
     }
   });
 
@@ -572,7 +575,7 @@ describe("a second application", () => {
     const { at, setNow, settle, next } = await turns(2);
     await settle(0, true);
     await settle(1, false);
-    expect(await next()).toEqual({ ok: false, last: { at: at[0], sent: true } });
+    expect(await next()).toMatchObject({ ok: false, last: { at: at[0], sent: true } });
     setNow(new Date("2027-01-05T10:00:00Z"));
     expect(await next()).toMatchObject({ ok: true });
   });
@@ -581,9 +584,9 @@ describe("a second application", () => {
     const { vault, at, setNow, settle, next } = await turns(3);
     await settle(2, true);
     // The earlier ones aren't kept any longer, and how they end changes nothing
-    expect(await vault["storage"].get("leave:aino")).toEqual([{ at: at[2], sent: true }]);
+    expect(await vault["storage"].get("leave:aino")).toEqual([{ id: expect.any(String), at: at[2], sent: true }]);
     await settle(1, false);
-    expect(await next()).toEqual({ ok: false, last: { at: at[2], sent: true } });
+    expect(await next()).toMatchObject({ ok: false, last: { at: at[2], sent: true } });
     setNow(new Date("2027-01-05T10:00:00Z"));
     expect(await next()).toMatchObject({ ok: true });
   });
@@ -608,6 +611,19 @@ describe("a second application", () => {
     expect(said).not.toMatch(/looked_after/);
     expect(posts(requests)).toHaveLength(0);
     expect((await apply()).data?.done).toBe(true);
+  });
+
+  it.each([true, false])("isn't let go when one from before Forget, begun in the same second, ends: sent %s", async (sent) => {
+    const vault = vaultAt(() => NOON);
+    const claim = async () => vault.claimLeave("aino", await vault.loginVersion());
+    const before = await claim();
+    await vault.forgetLogin();
+    const after = await claim();
+    if (!before.ok || !after.ok) throw new Error("no turn");
+    await vault.settleLeave("aino", before.id, sent);
+    expect(await claim()).toMatchObject({ ok: false, last: { sent: false } });
+    await vault.settleLeave("aino", after.id, false);
+    expect(await claim()).toMatchObject({ ok: true });
   });
 
   it("can be sent again once Forget has removed everything", async () => {

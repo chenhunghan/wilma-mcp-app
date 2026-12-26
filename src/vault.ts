@@ -50,14 +50,16 @@ export interface LoginInfo {
 
 /** An application for leave that was started for a child. */
 export interface LeaveSent {
-  /** Finnish time to the second, which names it */
+  /** Names it when it ends. Two can have the same time when the login was forgotten in between. */
+  id: string;
+  /** Finnish time to the second, which names it to the user */
   at: string;
   /** Wilma has it. False also while it's being sent, and for good when nobody knows. */
   sent: boolean;
 }
 
 /** `last`: the one that holds it back. `loginChanged`: the login isn't the one that the call began with. */
-export type LeaveClaim = { ok: true; at: string } | { ok: false; last: LeaveSent | null; loginChanged?: true };
+export type LeaveClaim = { ok: true; id: string } | { ok: false; last: LeaveSent | null; loginChanged?: true };
 
 /** A sign-in in progress on the authorize page or a one-time sign-in page. */
 export interface SignInTransaction {
@@ -302,22 +304,23 @@ export class Vault {
       const at = finnishIsoString(now);
       const holds = lookedAfter === undefined ? last && (!last.sent || last.at.startsWith(finnishDateString(now))) : last?.at !== lookedAfter;
       if (holds || last?.at === at) return { ok: false, last };
-      await this.storage.put<LeaveSent[]>(`leave:${who}`, [...noted, { at, sent: false }]);
-      return { ok: true, at };
+      const id = crypto.randomUUID();
+      await this.storage.put<LeaveSent[]>(`leave:${who}`, [...noted, { id, at, sent: false }]);
+      return { ok: true, id };
     });
   }
 
   /**
-   * How the application claimed at `at` ended: Wilma has it, or nothing was
+   * How the application claimed as `id` ended: Wilma has it, or nothing was
    * sent. Not called when nobody knows. The ones before it are kept until one
    * was sent: when it's refused, the last of them holds the next one back again.
    */
-  settleLeave(who: string, at: string, sent: boolean): Promise<void> {
+  settleLeave(who: string, id: string, sent: boolean): Promise<void> {
     return this.serial(async () => {
       const noted = await this.leaveNotes(who);
-      const i = noted.findIndex((n) => n.at === at);
+      const i = noted.findIndex((n) => n.id === id);
       if (i === -1) return;
-      const left = sent ? [{ at, sent }, ...noted.slice(i + 1)] : noted.toSpliced(i, 1);
+      const left = sent ? [{ ...noted[i], sent }, ...noted.slice(i + 1)] : noted.toSpliced(i, 1);
       if (left.length) await this.storage.put<LeaveSent[]>(`leave:${who}`, left);
       else await this.storage.delete(`leave:${who}`);
     });
