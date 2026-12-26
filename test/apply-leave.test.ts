@@ -262,6 +262,7 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["two forms", { answer: form(SAVED) + form(SAVED) }],
     ["two forms that only together have what was sent", { answer: `${form({ ...SAVED, reason: "" })}`.replace("</form></main>", `</form><form action="${PATH}"><input name="formid" value="${LEAVE_ID}"><input name="pfield903" value="${SAVED.reason}"></form></main>`).replace(/<textarea[^>]*><\/textarea>/, "") }],
     ["a saved form with the name in two parts", { answer: form({ ...SAVED, guardian: "Liisa" }).replace("</form></main>", '<input name="pfield904" value="Virtanen"></form></main>') }],
+    ["a saved form that's also another form's", { answer: form(SAVED).replace("</form></main>", '<input type="hidden" name="formid" value="42"></form></main>') }],
     ["a saved form with two numbers", { answer: form(SAVED).replace("</form></main>", '<input type="hidden" name="editid" value=""></form></main>') }],
     ["the saved form on a page that was cut short", { answer: form(SAVED).replace("</html>", "") }],
     ["an error on a page that was cut short", { answer: form({ above: '<div class="alert alert-danger">Virhe</div>' }).replace("</html>", "") }],

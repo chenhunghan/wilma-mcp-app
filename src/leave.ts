@@ -214,7 +214,7 @@ function showsSaved({ $, url, whole }: Page, link: NewForm, session: WilmaSessio
     const values = fields.filter(([n]) => n === name).map(([, v]) => v);
     return values.length === 1 && right(values[0]);
   };
-  return shows("editid", (id) => /^[1-9]\d*$/.test(id)) && sent.every(([name, v]) => shows(name, (shown) => sameName(isoDates(shown), isoDates(v))));
+  return shows("formid", (id) => id === link.id) && shows("editid", (id) => /^[1-9]\d*$/.test(id)) && sent.every(([name, v]) => shows(name, (shown) => sameName(isoDates(shown), isoDates(v))));
 }
 
 /** Whose leave a call is about, the version of the Wilma login it began with, and whether its form may have left. */
