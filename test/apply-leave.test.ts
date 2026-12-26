@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyLeaveSchema, applyLeaveWith } from "../src/leave.js";
+import { applyLeaveSchema, applyLeaveWith, forChild } from "../src/leave.js";
 import { Vault, type VaultStorage } from "../src/vault.js";
 import { FORMS, HEAD, LEAVE_ID, ROWS, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
 import { wilmaPages, type Answer } from "./support/wilma-pages.js";
@@ -52,7 +52,11 @@ function school(setup: Setup = {}) {
   });
   const vault = vaultAt(() => at.now);
   const apply = async (args: Partial<Args> = {}) => {
-    const result = await applyLeaveWith(access, vault, { ...ARGS, ...args }, () => at.now);
+    const all = { ...ARGS, ...args };
+    const result = await forChild(all.student, (about) =>
+      // As withAccess answers what goes wrong before anything is sent
+      applyLeaveWith(access, vault, all, about, () => at.now).catch((err: Error) => ({ content: [{ type: "text" as const, text: err.message }], isError: true })),
+    );
     const said = text(result);
     return { result, said, data: said.startsWith("{") ? JSON.parse(said) : null };
   };
@@ -255,6 +259,60 @@ describe("what isn't sent", () => {
     expect(applyLeaveSchema.safeParse({ ...ARGS, details: "Two trips" }).success).toBe(false);
     expect(applyLeaveSchema.safeParse({ ...ARGS, reason: "a".repeat(2001) }).success).toBe(false);
     expect(applyLeaveSchema.safeParse({ ...ARGS, from: "7.1.2027" }).success).toBe(false);
+  });
+});
+
+describe("leave for siblings", () => {
+  const EETU = `/!102/forms/${LEAVE_ID}/new`;
+  /** Wilma saves each child's form, and shows it */
+  const both = () => {
+    const wilma = school();
+    wilma.at.answer = () => leavePage({ ...SAVED, child: wilma.requests.at(-1)!.includes("!102") ? "102" : "101" });
+    return wilma;
+  };
+
+  it("sends the same days for each on the same day", async () => {
+    const { apply, requests } = both();
+    for (const student of ["Aino", "Eetu"]) expect((await apply({ student })).data).toMatchObject({ student: { name: `Virtanen ${student}` }, done: true });
+    expect(posts(requests)).toEqual([`POST ${PATH}`, `POST ${EETU}`]);
+  });
+
+  it("sends the second one's also when nobody knows what became of the first's", async () => {
+    const { at, apply, requests } = both();
+    const saved = at.answer;
+    at.answer = leavePage();
+    expect((await apply()).said).toMatch(UNKNOWN);
+    at.answer = saved;
+    expect((await apply({ student: "Eetu" })).data).toMatchObject({ student: { name: "Virtanen Eetu" }, done: true });
+    // The first one's is still held back
+    expect((await apply()).said).toMatch(/isn't known whether Wilma took it/);
+    expect(posts(requests)).toHaveLength(2);
+  });
+
+  it("sends both when they come together, once each", async () => {
+    const { apply, requests } = both();
+    const answers = await Promise.all(["Aino", "Eetu", "Aino", "Eetu"].map((student) => apply({ student })));
+    expect(answers.filter((a) => a.data?.done).map((a) => a.data.student.name).sort()).toEqual(["Virtanen Aino", "Virtanen Eetu"]);
+    expect(posts(requests).sort()).toEqual([`POST ${PATH}`, `POST ${EETU}`].sort());
+  });
+
+  it.each([
+    ["it may have gone through", { answer: leavePage() }, {}, "Virtanen Aino"],
+    ["Wilma refused it", { answer: { status: 403 } }, {}, "Virtanen Aino"],
+    ["the agreed guardian is another", {}, { guardian: "Pekka Virtanen" }, "Virtanen Aino"],
+    ["the days are wrong", {}, { to: "2027-01-01" }, "Aino"],
+    ["the child is called by number", { answer: leavePage() }, { student: "101" }, "Virtanen Aino"],
+  ] as [string, Setup, Partial<Args>, string][])("names the child in the answer when %s", async (_what, setup, args, name) => {
+    const { said } = await school(setup).apply(args);
+    expect(said.startsWith(`Leave for ${name}: `), said).toBe(true);
+  });
+
+  it("says that nothing was sent when Wilma can't be read before, once", async () => {
+    const { said } = await school({ list: { status: 500 } }).apply();
+    expect(said).toMatch(/^Leave for Virtanen Aino: .*500.* Nothing was sent to Wilma\.$/);
+    expect(await forChild("Aino", async () => ({ content: [{ type: "text", text: "Nothing was sent; try again later." }], isError: true }))).toMatchObject({
+      content: [{ text: "Leave for Aino: Nothing was sent; try again later." }],
+    });
   });
 });
 

@@ -55,6 +55,8 @@ Nobody has called them on a real Wilma yet. The two that read were built from pa
 
 The vault notes when an application was sent (`claimLeave`, model in `spec/leave-claim.ts`). It holds the next one for the same child and form back for the rest of that day in Finland, and for as long as an earlier one's outcome is unknown. Two trips can still be applied for on one day: the refusal gives the earlier one's time, and a call that names it in `looked_after`, once the user has looked in Wilma, goes through. Each time counts once, so a call that arrives twice sends one.
 
+Siblings are often away on the same days. Each child has an application of its own, and one child's never holds back another's. An answer that isn't "done" begins with the child's name (`forChild`). Calls for two children at the same time both go through on one session. When Wilma had ended the session, and Cloudflare runs the calls in two places, only one may log in at a time: the other then answers that nothing was sent and that it can be tried again in a few seconds. So the description asks for one call after the other.
+
 ## On the owner's own computer
 
 `npx wilma-mcp-app` runs the same vault, pages and tools without Cloudflare. `scripts/build-local.mjs` bundles `src/local/index.ts` and its libraries into one file, `dist/local/index.js`; that file and the libraries' licences are the npm package, which has no dependencies.
@@ -136,7 +138,7 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 
 ### Output size
 
-Every conversation with this server starts with about **8,800 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 33 tool definitions (28,400 characters; the largest are `wilma_apply_leave`, `wilma_send_message` and `wilma_answer_invitation`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+Every conversation with this server starts with about **8,800 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 33 tool definitions (28,500 characters; the largest are `wilma_apply_leave`, `wilma_send_message` and `wilma_answer_invitation`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
 
 ## Pages
 

@@ -14,7 +14,7 @@ import {
   invitationSlotsWith,
 } from "./booking.js";
 import { calendarSchema, calendarWith } from "./calendar.js";
-import { applyLeaveSchema, applyLeaveWith, leaveFormSchema, leaveFormWith } from "./leave.js";
+import { applyLeaveSchema, applyLeaveWith, forChild, leaveFormSchema, leaveFormWith } from "./leave.js";
 import {
   messageFormSchema,
   messageFormWith,
@@ -154,11 +154,12 @@ export function createServer(
     {
       title: "Apply for leave",
       description:
-        "Changes Wilma: applies to the school for one child's leave, on the form wilma_leave_form showed. The school decides; wilma_applications shows when. First show the user the child, the form, both days, the reason and the guardian's name, and call this only after they say yes. One application per call, sent once, never retried: if the answer says it may have gone through, ask the user to look in Wilma instead of applying again.",
+        "Changes Wilma: applies to the school for one child's leave, on the form wilma_leave_form showed. The school decides; wilma_applications shows when. First show the user the child, the form, both days, the reason and the guardian's name, and call this only after they say yes. For several children, show all their applications together, ask once, then call once for each child, one after the other. Sent once, never retried: if the answer says it may have gone through, ask the user to look in Wilma instead of applying again.",
       inputSchema: applyLeaveSchema,
       annotations: { title: "Apply for leave", ...WRITE_ANNOTATIONS },
     },
-    async (args) => (await overWriteLimit(vaultOf(env), LEAVE_APPLICATIONS)) ?? withAccess(env, origin, (a) => applyLeaveWith(a, vaultOf(env), args)),
+    async (args) =>
+      forChild(args.student, async (about) => (await overWriteLimit(vaultOf(env), LEAVE_APPLICATIONS)) ?? withAccess(env, origin, (a) => applyLeaveWith(a, vaultOf(env), args, about))),
   );
 
   server.registerTool(

@@ -31,7 +31,7 @@ export function wilmaPages(answer: (route: string, body: string | undefined) => 
   ];
   const access = {
     students: async () => children,
-    selectStudents: async (name: string) => children.filter((c) => c.name.includes(name)),
+    selectStudents: async (name: string) => children.filter((c) => c.studentNumber === name || c.name.includes(name)),
     client: async (c: { studentNumber: string }) => root.forStudent(c.studentNumber),
   } as unknown as WilmaAccess;
   return { access, requests };

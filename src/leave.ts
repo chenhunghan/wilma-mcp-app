@@ -171,18 +171,41 @@ function showsSaved($: CheerioAPI, url: string, link: NewForm, session: WilmaSes
   return /^[1-9]\d*$/.test(value("editid")) && sent.every(([name, v]) => sameName(isoDates(value(name)), isoDates(v)));
 }
 
+/** Whose leave a call is about, and whether its form may have left. */
+export interface About {
+  child: string;
+  sending?: boolean;
+}
+
+/**
+ * Siblings are often away on the same days, so an answer that isn't "done"
+ * begins with the child, whatever went wrong and wherever, and says so when
+ * nothing was sent: one that's done and one that's unclear can't be mixed up.
+ */
+export async function forChild(student: string, run: (about: About) => Promise<CallToolResult>): Promise<CallToolResult> {
+  const about: About = { child: student };
+  const result = await run(about);
+  if (!result.isError) return result;
+  const [{ text }] = result.content as { type: "text"; text: string }[];
+  const said = about.sending || /nothing was sent|wasn't sent/i.test(text);
+  return textResult(`Leave for ${about.child}: ${text}${said ? "" : ` ${NOTHING_SENT}`}`, true);
+}
+
+/** Called through forChild, which completes its refusals. */
 export async function applyLeaveWith(
   access: Access,
   vault: Pick<Vault, "claimLeave" | "settleLeave">,
   args: z.infer<typeof applyLeaveSchema>,
+  about: About = { child: args.student },
   now: () => Date = () => new Date(),
 ): Promise<CallToolResult> {
-  const no = (why: string) => textResult(`${why} ${NOTHING_SENT}`, true);
+  const no = (why: string) => textResult(why, true);
   const wrong = wrongArguments(args, finnishDateString(now()));
   if (wrong) return no(wrong);
   const reason = args.reason.trim().replace(/\r\n?|\n/g, "\r\n"); // as browsers send lines
 
   const { who, session } = await childOf(access, args.student);
+  about.child = who.name || args.student;
   const list = await decisionsPage(session);
   if (typeof list === "string") return no(list);
   const link = chooseLeaveForm(list.forms);
@@ -210,7 +233,8 @@ export async function applyLeaveWith(
 
   const key = `${session.origin}/${who.studentNumber}/${link.id}`;
   const claim = await vault.claimLeave(key, args.looked_after?.trim() || undefined);
-  if (!claim.ok) return textResult(heldBack(who.name, claim.last), true);
+  if (!claim.ok) return no(heldBack(claim.last));
+  about.sending = true;
 
   try {
     const seen = await sendOnce(async () => {
@@ -250,12 +274,12 @@ export async function applyLeaveWith(
 /** "2027-01-07" → "07.01.2027", as the date picker on Wilma's page writes it. */
 const finnishDay = (iso: string) => iso.split("-").reverse().join(".");
 
-function heldBack(child: string, last: { at: string; sent: boolean } | null): string {
-  if (!last) return `This server knows of no earlier application on this form for this child, so leave looked_after out. ${NOTHING_SENT}`;
+function heldBack(last: { at: string; sent: boolean } | null): string {
+  if (!last) return "This server knows of no earlier application on this form for this child, so leave looked_after out.";
   return [
     last.sent
-      ? `This server sent an application on this form for ${child} at ${last.at}.`
-      : `This server started to send an application on this form for ${child} at ${last.at}, and it isn't known whether Wilma took it.`,
+      ? `This server sent an application on this form at ${last.at}.`
+      : `This server started to send an application on this form at ${last.at}, and it isn't known whether Wilma took it.`,
     `This one wasn't sent. First ask the user to look in Wilma: ${IN_WILMA}. If they have looked and want this one sent too, such as for a second trip, call this again with looked_after "${last.at}".`,
   ].join(" ");
 }

@@ -15,7 +15,7 @@ import { answerInvitationWith } from "../src/booking.js";
 import { duringCall } from "../src/call.js";
 import { Sealer } from "../src/crypto.js";
 import type { Env } from "../src/env.js";
-import { applyLeaveWith } from "../src/leave.js";
+import { applyLeaveWith, forChild } from "../src/leave.js";
 import { sendMessageWith, sendReplyWith } from "../src/messaging.js";
 import { createServer } from "../src/server.js";
 import { handleSignInLink } from "../src/signin.js";
@@ -837,6 +837,43 @@ describe("a session that ends while a form is sent", () => {
     expect(wilma.school.sent).toHaveLength(when === "after" ? 1 : 0);
     expect(answer).toMatch(when === "after" ? /may have gone through: don't send it again/ : /Nothing was sent to Wilma. Calling this again/);
     if (when === "after") expect(answer).not.toMatch(/nothing was sent/i);
+  });
+});
+
+describe("leave applied for siblings at the same time", () => {
+  const children = ["Aino", "Eetu"];
+  const say = ({ content }: { content: unknown }) => (content as { text: string }[])[0].text;
+
+  it.each(["goes on", "had ended"])("reaches Wilma once for each, when the session %s", async (session) => {
+    const parent = { username: `siblings ${session}`, password: "pw-1" };
+    const { env, vault, wilma } = atWilma(parent);
+    wilma.school.withoutApplications = null;
+    await signIn(vault, parent);
+    if (session === "had ended") wilma.endSessions();
+    const answers = await Promise.all(children.map((child) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, { ...APPLICATION, student: child }))));
+    expect(answers.map((a) => JSON.parse(say(a)))).toMatchObject(children.map((child) => ({ student: { name: `Virtanen ${child}` }, done: true })));
+    expect(wilma.school.sent.map((f) => f.path).sort()).toEqual(["/!101/forms/41/new", "/!102/forms/41/new"]);
+  });
+
+  it("says for which child nothing was sent, when two places log in at once, and the next call sends it", async () => {
+    const parent = { username: "siblings in two places", password: "pw-1" };
+    const { env, vault, wilma, hold } = atWilma(parent);
+    wilma.school.withoutApplications = null;
+    await signIn(vault, parent);
+    // Cloudflare can run each call in a place of its own, which knows nothing of the other's login
+    vi.resetModules();
+    const other = { ...(await vi.importActual<typeof import("../src/wilma.js")>("../src/wilma.js")), ...(await import("../src/leave.js")) };
+    wilma.endSessions();
+    const login = hold("POST /login");
+    const aino = forChild("Aino", (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, APPLICATION, about)));
+    await login.arrived;
+    const eetu = () => other.forChild("Eetu", (about) => other.withAccess(env, ORIGIN, (a) => other.applyLeaveWith(a, vault, { ...APPLICATION, student: "Eetu" }, about)));
+    expect(say(await eetu())).toMatch(/^Leave for Eetu: Another request is logging in.* Nothing was sent to Wilma\.$/);
+    login.go();
+    expect(say(await aino)).toContain('"done":true');
+    expect(wilma.school.sent).toHaveLength(1);
+    expect(say(await eetu())).toMatch(/Virtanen Eetu.*"done":true/);
+    expect(wilma.accepted, "logins: the owner's and one more").toHaveLength(2);
   });
 });
 

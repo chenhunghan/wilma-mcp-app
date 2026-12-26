@@ -42,6 +42,8 @@ export class FakeSchool {
   private replies: string[] = ["<p>Kyllä, eväät mukaan.</p>"];
   private chosen: string | null = null;
   private declined = false;
+  /** Whose school doesn't show "Applications and decisions" */
+  withoutApplications: string | null = EETU;
   /** Children whose application for leave waits for a decision */
   private leave: string[] = [];
 
@@ -139,8 +141,7 @@ export class FakeSchool {
         // Eetu's school doesn't take reports here
         return child === EETU ? html("<h1>Tuntimerkinnät</h1>") : html(ABSENCE.replaceAll("{child}", child));
       case "/decisions":
-        // Eetu's school doesn't show the page
-        return child === EETU ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child, body: table([...this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", "Exemption from schoolwork", finnish(day(0)), "", "", ""]), ...ROWS]) }));
+        return child === this.withoutApplications ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child, body: table([...this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", "Exemption from schoolwork", finnish(day(0)), "", "", ""]), ...ROWS]) }));
       case `/forms/${LEAVE_ID}/new`:
         return whole(leavePage({ child }));
       case "/gradebook":

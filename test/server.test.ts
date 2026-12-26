@@ -88,6 +88,10 @@ describe("MCP server", () => {
       const { content } = await client.callTool({ name, arguments: args });
       expect((content as { text: string }[])[0].text, name).toMatch(/in the last hour, this server's limit. Nothing was sent/);
     }
+    // Siblings' answers can't be mixed up, wherever they come from
+    const { content } = await client.callTool({ name: "wilma_apply_leave", arguments: calls.wilma_apply_leave });
+    expect((content as { text: string }[])[0].text).toMatch(/^Leave for Aino: /);
+    counted.pop();
     expect(counted).toEqual(["invitation-answers", "absence-reports", "leave-applications", "messages", "messages"]);
   });
 
