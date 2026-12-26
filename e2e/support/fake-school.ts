@@ -209,7 +209,7 @@ export class FakeSchool {
     const [names, head, rows] = this.applicationsInFinnish ? [FINNISH_FORMS, FINNISH_HEAD, FINNISH_ROWS] : [FORMS, HEAD, ROWS];
     const forms = names.map(([id, name]): [string, string] => [id === LEAVE_ID ? this.leaveId : id, name]);
     const name = forms.find(([id]) => id === this.leaveId)![1];
-    const waiting = this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", name, finnish(day(0)), "", "", ""]);
+    const waiting = this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", `A1 ${name}`, finnish(day(0)), "", "", ""]);
     return listPage({ child, finnish: this.applicationsInFinnish, forms, body: table([...waiting, ...rows], head) });
   }
 

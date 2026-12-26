@@ -19,13 +19,41 @@ describe("applications and decisions", () => {
     expect(data).toEqual({
       student: { studentNumber: "101", name: "Virtanen Aino" },
       applications: [
-        { school: "Kalevan koulu", form: "Exemption from schoolwork", applied: "2026-12-20" },
-        { school: "Kalevan koulu", form: "Exemption from schoolwork", applied: "2026-09-03", decision: "Exemption granted", decided: "2026-09-04", valid: "2026-09-14 – 2026-09-15" },
+        { school: "Kalevan koulu", form: "A1 Exemption from schoolwork", applied: "2026-12-20", waiting: true },
+        { school: "Kalevan koulu", form: "A1 Exemption from schoolwork", applied: "2026-09-03", decision: "Exemption granted", decided: "2026-09-04", valid: "2026-09-14 – 2026-09-15" },
         { school: "Kalevan koulu", decision: "Finnish as a second language", decided: "2025-08-10", valid: "2025-08-11 –" },
       ],
       newForms: FORMS.map(([, name]) => name),
     });
     expect(requests).toEqual(["GET /!101/decisions"]);
+  });
+
+  it.each([
+    ["only a space", " &nbsp;", "", true],
+    ["a picture", '<img src="/ok.png" alt="Myönnetty">', "", false],
+    ["an icon", '<span class="vismaicon vismaicon-ok" title="Myönnetty"></span>', "", false],
+    ["an icon without words", '<i class="icon-ok"></i>', "", false],
+    ["nothing, but a day of the decision", "", "4.9.2026", false],
+  ])("says that an application waits only when its decision is really empty: %s", async (_what, decision, decided, waiting) => {
+    const { data } = await list({ body: table([["Kalevan koulu", "Vapaa", "3.9.2026", decision, decided, ""]]) });
+    expect(data.applications[0].waiting).toBe(waiting || undefined);
+  });
+
+  it.each([
+    ["the day under a heading that isn't known", ["Application", "Decision", "Decision date", "Date of decision"], ["Vapaa", "", "", "4.9.2026"]],
+    ["the day under a repeated heading", ["Application", "Decision", "Decision date", "Decision date"], ["Vapaa", "", "", "4.9.2026"]],
+    ["the decision under a repeated heading", ["Application", "Decision", "Decision", "Decision date"], ["Vapaa", "", "Myönnetty", ""]],
+    ["no column for the day", ["Application", "Decision"], ["Vapaa", ""]],
+  ])("doesn't say so of a row in a list built in another way: %s", async (_what, head, cells) => {
+    const { data } = await list({ body: table([cells], head) });
+    expect(data.applications).toHaveLength(1);
+    expect(data.applications[0]).not.toHaveProperty("waiting");
+  });
+
+  it("doesn't say so on a page that ended in the middle", async () => {
+    const { said } = await list(listPage().replace("</html>", ""));
+    expect(said).toContain('"applied":"2026-12-20"');
+    expect(said).not.toContain("waiting");
   });
 
   it("reads the Finnish page's columns", async () => {

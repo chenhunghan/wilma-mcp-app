@@ -13,7 +13,8 @@ type Args = typeof ARGS & { looked_after?: string };
 
 /** What Wilma shows after it saved the form */
 const SAVED: FormPage = { editid: "777", first: "07.01.2027", last: "08.01.2027", reason: "Matka isovanhempien luo" };
-const WAITING = ["Kalevan koulu", "Exemption from schoolwork", "04.01.2027", "", "", ""];
+/** As seen: a short code before the form's name, and nothing after the date */
+const WAITING = ["Kalevan koulu", "A1 Exemption from schoolwork", "04.01.2027", "", "", ""];
 const oneMore = listPage({ body: table([WAITING, ...ROWS]) });
 
 function vaultAt(now: () => Date) {
@@ -120,6 +121,39 @@ describe("applying for leave", () => {
     expect(posts(requests)).toHaveLength(1);
   });
 
+  const named = (form: string, decision = "", forms = FORMS) => ({ answer: leavePage(), after: listPage({ forms, body: table([["Kalevan koulu", form, "04.01.2027", decision, "", ""], ...ROWS]) }) });
+
+  it.each(["Exemption from schoolwork", "A1 Exemption from schoolwork", "b12  exemption from schoolwork"])("knows the form on the list as %s", async (name) => {
+    expect((await school(named(name)).apply()).data?.seen).toMatch(/one more application/);
+  });
+
+  it.each([
+    "Exemption from schoolwork, over 5 days",
+    "A1 Exemption from schoolwork, over 5 days",
+    "Interruption and exemption from schoolwork",
+    "No exemption from schoolwork",
+    "A Exemption from schoolwork",
+    "2027 Exemption from schoolwork",
+    "A1 B2 Exemption from schoolwork",
+    "A1Exemption from schoolwork",
+    "A1",
+  ])("doesn't take another name on the list for the form: %s", async (name) => {
+    expect((await school(named(name)).apply()).said).toMatch(UNKNOWN);
+  });
+
+  it("doesn't count when Wilma offers another form that's named so, code and all", async () => {
+    const forms: [string, string][] = [...FORMS, ["43", "B2 Exemption from schoolwork"]];
+    for (const name of ["B2 Exemption from schoolwork", "A1 Exemption from schoolwork"]) {
+      const { at, apply } = school(named(name, "", forms));
+      at.list = listPage({ forms });
+      expect((await apply()).said, name).toMatch(UNKNOWN);
+    }
+  });
+
+  it("doesn't count one whose decision is a picture", async () => {
+    expect((await school(named("A1 Exemption from schoolwork", '<img src="/no.png" alt="Hylätty">')).apply()).said).toMatch(UNKNOWN);
+  });
+
   it("counts a list that was empty before", async () => {
     const empty = listPage({ body: "<p>Opiskelijalla ei ole hakemuksia tai päätöksiä.</p>" });
     const { apply } = school({ list: empty, answer: leavePage(), after: listPage({ body: table([WAITING]) }) });
@@ -143,7 +177,7 @@ describe("applying for leave on a Finnish Wilma", () => {
   });
 
   it("finds it on the list", async () => {
-    const { apply } = finnish({}, list(["Kalevan koulu", FORM, "04.01.2027", "", "", ""]));
+    const { apply } = finnish({}, list(["Kalevan koulu", `A1 ${FORM}`, "04.01.2027", "", "", ""]));
     expect((await apply()).data).toMatchObject({ done: true, seen: expect.stringMatching(/one more application/) });
   });
 
@@ -180,7 +214,7 @@ describe("applying for leave on the form that's known by its numbers", () => {
       page: leavePage({ id, fields, ...page }),
       list: list(),
       answer: leavePage({ id, fields, ...page, ...(more.answer ?? SAVED) }),
-      after: more.after === undefined ? undefined : list(["Kalevan koulu", more.after, "04.01.2027", "", "", ""]),
+      after: more.after === undefined ? undefined : list(["Kalevan koulu", `A1 ${more.after}`, "04.01.2027", "", "", ""]),
     });
   };
 
@@ -283,7 +317,7 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["the list has a row that isn't understood", { answer: form(), after: listPage({ body: table([WAITING, ["x"], ...ROWS]) }) }],
     ["the list wasn't understood before", { list: listPage({ body: "<ul><li>Hakemus</li></ul>" }), answer: form(), after: oneMore }],
     ["the new row is another form's", { answer: form(), after: listPage({ body: table([["Kalevan koulu", "Application for after-school activities", "04.01.2027", "", "", ""], ...ROWS]) }) }],
-    ["the new row is a decision", { answer: form(), after: listPage({ body: table([["Kalevan koulu", "Exemption from schoolwork", "04.01.2027", "Rejected", "04.01.2027", ""], ...ROWS]) }) }],
+    ["the new row is a decision", { answer: form(), after: listPage({ body: table([["Kalevan koulu", "A1 Exemption from schoolwork", "04.01.2027", "Rejected", "04.01.2027", ""], ...ROWS]) }) }],
   ] as [string, Setup][])("says that it isn't known, and sends no second one: %s", async (_what, setup) => {
     const { at, apply, requests } = school(setup);
     const { result, said } = await apply();

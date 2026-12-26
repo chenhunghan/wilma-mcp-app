@@ -118,9 +118,14 @@ export const isoDates = (text: string): string =>
   });
 
 type Row = Record<string, string>;
+/** `waiting`: an application with nothing about a decision, as Wilma shows one that waits: only the school, the form and the application's date */
+interface Listed {
+  row: Row;
+  waiting: boolean;
+}
 
 /** A table's rows under its headings, or null when it isn't a list of applications. */
-function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Row[]; unread: number } | null {
+function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Listed[]; unread: number } | null {
   const rows = table.find("tr").filter((_, tr) => $(tr).closest("table").is(table) && !$(tr).closest("tfoot").length).toArray();
   const at = rows.findIndex((tr) => $(tr).children("th").length > 0 && !$(tr).children("td").length);
   if (at === -1 || $(rows[at]).children("[colspan], [rowspan]").length) return null;
@@ -133,14 +138,18 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Row[]; unrea
     columns.push(own);
   }
   if (!columns.includes("form") || !columns.includes("decision")) return null;
-  const read: Row[] = [];
+  const read: Listed[] = [];
   let unread = at;
   for (const tr of rows.slice(at + 1)) {
-    const cells = $(tr).children("td, th").toArray().map((cell) => wordsOf($(cell)));
+    const elements = $(tr).children("td, th").toArray();
+    const cells = elements.map((cell) => wordsOf($(cell)));
     const row: Row = {};
     // An empty cell is left out. A decision that the school made by itself has no application, and one that's waiting no decision.
     cells.forEach((cell, i) => cell && (row[columns[i]] = DATES.includes(columns[i]) || ONLY_DATES.test(cell) ? isoDates(cell) : cell));
-    if (cells.length === columns.length && (row.form || row.decision) && !$(tr).children("[colspan], [rowspan]").length) read.push(row);
+    // Nothing in the cell, also no picture. A row without a decision's words is read only with an application.
+    const bare = !$(elements[columns.indexOf("decision")]).children().length;
+    const waiting = bare && columns.includes("decided") && Object.keys(row).every((name) => ["school", "form", "applied"].includes(name));
+    if (cells.length === columns.length && (row.form || row.decision) && !$(tr).children("[colspan], [rowspan]").length) read.push({ row, waiting });
     else unread += 1;
   }
   return { rows: read, unread };
@@ -199,18 +208,26 @@ export async function decisionsPage(session: WilmaSession): Promise<{ page: Page
 }
 
 /** The page's one list. Null when there's none that's understood, or two: it isn't known what each holds, or whether a row is in both. */
-function readList({ $ }: Page): { rows: Row[]; unread: number; saysEmpty: boolean } | null {
+function readList({ $ }: Page): { rows: Listed[]; unread: number; saysEmpty: boolean } | null {
   const lists = $("table").toArray().map((el) => readTable($, $(el))).filter((list) => list !== null);
   if (lists.length) return lists.length === 1 ? { ...lists[0], saysEmpty: false } : null;
   const saysEmpty = $("main p, main div, main td").toArray().some((el) => sameName(wordsOf($(el)), EMPTY));
   return saysEmpty ? { rows: [], unread: 0, saysEmpty } : null;
 }
 
-/** How many applications on this form have no decision; null when the page isn't sure to show them all. */
-export function undecided(page: Page, form: string): number | null {
+/** Whether a name on the list is this form's: the same, or after a short code, such as "A1 Exemption from schoolwork" (seen in Helsinki). */
+const isNamed = (listed: string, form: string) => sameName(listed, form) || sameName(listed.replace(/^[a-zåäö]{1,2}\d{1,2} /i, ""), form);
+
+/**
+ * How many applications on this form wait for a decision. Null when the page
+ * isn't sure to show them all, or offers another form that's named so with a
+ * code: then it isn't known whose a row is.
+ */
+export function undecided({ page, forms }: { page: Page; forms: NewForm[] }, form: string): number | null {
   const list = readList(page);
   if (!list || list.unread || !page.whole) return null;
-  return list.rows.filter((row) => row.form && sameName(row.form, form) && !row.decision).length;
+  if (forms.some((f) => !sameName(f.name, form) && isNamed(f.name, form))) return null;
+  return list.rows.filter(({ row, waiting }) => waiting && isNamed(row.form, form)).length;
 }
 
 export async function applicationsWith(access: Access, { student }: z.infer<typeof applicationsSchema>): Promise<CallToolResult> {
@@ -233,7 +250,7 @@ export async function applicationsWith(access: Access, { student }: z.infer<type
   return json({
     student: who,
     // An empty list only when it's sure that there are none
-    ...(known && (rows.length || (!unread && page.whole)) ? { applications: rows } : {}),
+    ...(known && (rows.length || (!unread && page.whole)) ? { applications: rows.map(({ row, waiting }) => ({ ...row, ...(waiting && page.whole ? { waiting } : {}) })) } : {}),
     ...(forms.length ? { newForms: forms.map((f) => f.name) } : {}),
     ...(notes.length ? { notes } : {}),
     ...(known && !unread ? {} : { page: layout(page, (await access.students()).map((s) => s.name)) }),

@@ -1,7 +1,7 @@
 /**
  * Made-up pages for "Applications and decisions" (Hakemukset ja päätökset).
- * Built like Wilma's own in Helsinki (December 2026), the undecided row and the
- * empty page like the pictures in schools' guides. The people, the
+ * Built like Wilma's own in Helsinki (December 2026), the empty page like the
+ * picture in a school's guide. The people, the
  * numbers and the keys are invented.
  */
 export const LEAVE_ID = "41";
@@ -39,10 +39,15 @@ export const table = (rows: string[][], head: string[] = HEAD) =>
 <tbody>${rows.map((r, i) => `<tr${i % 2 ? "" : ' class="odd"'}>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("\n")}</tbody></table></div>`;
 
 const view = (id: number, words: string) => `<a href="/!101/decisions/students/7001/view/${id}">${words}</a>`;
-/** Waiting (its link is on the application), decided, and decided by the school without an application */
+/**
+ * Waiting, decided, and decided by the school without an application. Seen: a
+ * waiting row has nothing after the application's date, and the leave form's
+ * name has a short code before it (here an invented one). The link on a
+ * waiting application is from a guide.
+ */
 export const ROWS = [
-  ["Kalevan koulu", '<a href="/!101/decisions/open/9003">Exemption from <b>schoolwork</b></a>', "20.12.2026", "", "", ""],
-  ["Kalevan koulu", "Exemption from schoolwork", "03.09.2026", view(9002, "Exemption granted"), "04.09.2026", "14.9.2026 – 15.9.2026"],
+  ["Kalevan koulu", '<a href="/!101/decisions/open/9003">A1 Exemption from <b>schoolwork</b></a>', "20.12.2026", "", "", ""],
+  ["Kalevan koulu", "A1 Exemption from schoolwork", "03.09.2026", view(9002, "Exemption granted"), "04.09.2026", "14.9.2026 – 15.9.2026"],
   ["Kalevan koulu", "", "", view(9001, "Finnish as a second language"), "10.08.2025", "11.8.2025 –"],
 ];
 
