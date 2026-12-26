@@ -68,9 +68,9 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
     const maxLength = Number.parseInt(el.attr("maxlength") ?? "", 10);
     return {
       name,
-      label: wordsOf(label.length ? label : el.closest("label")),
+      label: wordsOf((label.length ? label : el.closest("label")).clone().find("input, select, textarea, button").remove().end()),
       kind: plain,
-      required: el.closest(".required").length > 0,
+      required: el.is("[required]") || el.closest(".required").length > 0,
       ...(maxLength > 0 && plain !== "date" ? { maxLength } : {}),
     };
   });

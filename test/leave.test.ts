@@ -114,6 +114,18 @@ describe("the leave form", () => {
     expect(data).not.toHaveProperty("guardian");
   });
 
+  it("gives a field's label without what's filled in or offered inside it", async () => {
+    const { data, said } = await form({ extra: '<label>Address <textarea name="pfield905">Keksitty katu 1</textarea></label><label>Teacher <select name="pfield906"><option selected>Korhonen Sari</option></select></label>' });
+    expect(data.asks.slice(4).map((a: { label: string }) => a.label)).toEqual(["Address", "Teacher"]);
+    expect(said).not.toMatch(/Keksitty|Korhonen/);
+  });
+
+  it("sees a field that HTML itself marks as required", async () => {
+    const { data } = await form(leavePage({ optional: true }).replace(/<(input|textarea)(?= (class="form-control|name="pfield903))/g, "<$1 required"));
+    expect(data.asks.map((a: { required: boolean }) => a.required)).toEqual([true, true, true, true]);
+    expect(data).not.toHaveProperty("notes");
+  });
+
   it("says when the guardian's name isn't filled in", async () => {
     const { data } = await form({ guardian: "" });
     expect(data).not.toHaveProperty("guardian");
