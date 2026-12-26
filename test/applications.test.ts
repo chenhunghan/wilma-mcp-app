@@ -33,6 +33,19 @@ describe("applications and decisions", () => {
     expect(finnish.data).toEqual(english.data);
   });
 
+  it("knows the other name for the day of the decision", async () => {
+    const { data } = await list({ body: table(ROWS, FINNISH_HEAD.map((h) => (h === "Päätöksen pvm" ? "Päätöksen päivämäärä" : h))) });
+    expect(data.applications[1].decided).toBe("2026-09-04");
+  });
+
+  it("gives a date in a column that it doesn't know as the others, but no date inside words", async () => {
+    const cells = ["Vapaa", "Kyllä 4.9.2026", "14.9.2026", "14.9.2026 – 15.9.2026", "11.8.2025 -", "Kokous 1.9.2026", "31.2.2027", "–"];
+    const { data } = await list({ body: table([cells], ["Hakemus", "Päätös", "Käsitelty", "Aika", "Alkaen", "Huom", "Muu", "Tyhjä"]) });
+    expect(data.applications).toEqual([
+      { form: "Vapaa", decision: "Kyllä 4.9.2026", Käsitelty: "2026-09-14", Aika: "2026-09-14 – 2026-09-15", Alkaen: "2025-08-11 -", Huom: "Kokous 1.9.2026", Muu: "31.2.2027", Tyhjä: "–" },
+    ]);
+  });
+
   it("keeps a column that it doesn't know under Wilma's own heading, and a day that doesn't exist as it is", async () => {
     const { data } = await list({ body: table([["Vapaa", "Laine", "Hylätty", "31.2.2027", "Avaa"]], ["Hakemus", "Käsittelijä", "Päätös", "Päätöksen päivämäärä", ""]) });
     expect(data.applications).toEqual([{ form: "Vapaa", Käsittelijä: "Laine", decision: "Hylätty", decided: "31.2.2027", "column 5": "Avaa" }]);

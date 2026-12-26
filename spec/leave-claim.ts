@@ -2,7 +2,7 @@
 // settleLeave, called by src/leave.ts applyLeaveWith): two calls without a
 // word about an earlier one, and two that each name the last one that was
 // noted when the user looked in Wilma. Each takes its turn, posts, and notes
-// how it ended, if that's known. All on one day, for one child and form. A
+// how it ended, if that's known. All on one day, for one child. A
 // turn is named by its time, here a number. Unit tests:
 // test/apply-leave.test.ts "a second application".
 const BROKEN_NO_TURN = false;           // a call sends without looking at the last one

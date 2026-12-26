@@ -5,7 +5,7 @@
  * remembered, since the client reads Wilma again after sending.
  */
 import { finnishDateString } from "@wilm-ai/wilma-client/core";
-import { LEAVE_ID, ROWS, leavePage, listPage, table } from "../../test/support/application-pages.js";
+import { FINNISH_FORMS, FINNISH_HEAD, FINNISH_ROWS, FORMS, HEAD, HELSINKI, LEAVE_ID, ROWS, leavePage, listPage, table, type FormPage } from "../../test/support/application-pages.js";
 
 /** Another site, as a school's file service is */
 export const FILES_HOST = "files.example.fi";
@@ -44,6 +44,8 @@ export class FakeSchool {
   private declined = false;
   /** Whose school doesn't show "Applications and decisions" */
   withoutApplications: string | null = EETU;
+  /** The language of "Applications and decisions" and its form, which has a number of its own in each */
+  applicationsInFinnish = false;
   /** Children whose application for leave waits for a decision */
   private leave: string[] = [];
 
@@ -141,9 +143,9 @@ export class FakeSchool {
         // Eetu's school doesn't take reports here
         return child === EETU ? html("<h1>Tuntimerkinnät</h1>") : html(ABSENCE.replaceAll("{child}", child));
       case "/decisions":
-        return child === this.withoutApplications ? new Response("Ei oikeuksia", { status: 403 }) : whole(listPage({ child, body: table([...this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", "Exemption from schoolwork", finnish(day(0)), "", "", ""]), ...ROWS]) }));
-      case `/forms/${LEAVE_ID}/new`:
-        return whole(leavePage({ child }));
+        return child === this.withoutApplications ? new Response("Ei oikeuksia", { status: 403 }) : whole(this.applications(child));
+      case `/forms/${this.leaveId}/new`:
+        return whole(this.leaveForm({ child }));
       case "/gradebook":
         return html(`<table><tbody><tr class="level1"><td>Matematiikka</td><td>9</td><td>2</td><td></td></tr>
 <tr class="level2"><td>MA_1 Luvut ja laskut</td><td>9+</td><td>1</td><td>${finnish(day(-40))}</td></tr></tbody></table>`);
@@ -195,14 +197,30 @@ export class FakeSchool {
     return id === 666 ? new Response("Virhe", { status: 500 }) : null;
   }
 
+  private get leaveId() {
+    return this.applicationsInFinnish ? HELSINKI.finnishId : HELSINKI.id;
+  }
+
+  private leaveForm(page: FormPage): string {
+    return leavePage({ id: this.leaveId, fields: HELSINKI.fields, finnish: this.applicationsInFinnish, ...page });
+  }
+
+  private applications(child: string): string {
+    const [names, head, rows] = this.applicationsInFinnish ? [FINNISH_FORMS, FINNISH_HEAD, FINNISH_ROWS] : [FORMS, HEAD, ROWS];
+    const forms = names.map(([id, name]): [string, string] => [id === LEAVE_ID ? this.leaveId : id, name]);
+    const name = forms.find(([id]) => id === this.leaveId)![1];
+    const waiting = this.leave.filter((c) => c === child).map(() => ["Kalevan koulu", name, finnish(day(0)), "", "", ""]);
+    return listPage({ child, finnish: this.applicationsInFinnish, forms, body: table([...waiting, ...rows], head) });
+  }
+
   private submit(path: string, form: Record<string, string>, child: string): Response {
     if (path.startsWith("/messages/collatedreply/")) this.replies.push(form.bodytext);
     else if (path === "/messages/compose") this.outbox.push({ id: 701 + this.outbox.length, subject: form.Subject });
     else if (path === "/attendance/savereport") return html(`<div class="alert-success">Poissaoloilmoitus tallennettu.</div>`);
-    else if (path === `/forms/${LEAVE_ID}/new`) {
+    else if (path === `/forms/${this.leaveId}/new`) {
       this.leave.push(child);
-      const { pfield901: first, pfield902: last, pfield903: reason } = form;
-      return whole(leavePage({ child, editid: "777", first, last, reason: reason.replace(/&/g, "&amp;").replace(/</g, "&lt;") }));
+      const [first, last, reason] = HELSINKI.fields.map((name) => form[name]);
+      return whole(this.leaveForm({ child, editid: "777", first, last, reason: reason.replace(/&/g, "&amp;").replace(/</g, "&lt;") }));
     } else if (/^\/messages\/apply\/?$/.test(path)) {
       if (form.action === "apply") this.chosen = form.apptId;
       if (form.action === "cancel") this.chosen = null;

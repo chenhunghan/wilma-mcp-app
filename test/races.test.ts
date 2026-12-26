@@ -852,7 +852,7 @@ describe("leave applied for siblings at the same time", () => {
     if (session === "had ended") wilma.endSessions();
     const answers = await Promise.all(children.map((child) => forChild(child, vault, (about) => withAccess(env, ORIGIN, (a) => applyLeaveWith(a, vault, { ...APPLICATION, student: child }, about)))));
     expect(answers.map((a) => JSON.parse(say(a)))).toMatchObject(children.map((child) => ({ student: { name: `Virtanen ${child}` }, done: true })));
-    expect(wilma.school.sent.map((f) => f.path).sort()).toEqual(["/!101/forms/41/new", "/!102/forms/41/new"]);
+    expect(wilma.school.sent.map((f) => f.path).sort()).toEqual(["/!101/forms/618/new", "/!102/forms/618/new"]);
   });
 
   it("says for which child nothing was sent, when two places log in at once, and the next call sends it", async () => {

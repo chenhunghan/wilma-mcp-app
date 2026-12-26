@@ -3,9 +3,11 @@
  * Helsinki's "Lyhytaikainen poissaolo koulutyöstä" ("Exemption from
  * schoolwork").
  *
- * Each city makes its own forms and numbers them, so the form is found by its
- * whole name on "Applications and decisions", and its fields by kind and
- * label. A form built in another way is told, not guessed at, and never sent.
+ * Each city makes its own forms and numbers them. Where the numbers are known
+ * (KNOWN_WILMAS), the form and its fields are found by them, in any language.
+ * Elsewhere the form is found by its whole name on "Applications and
+ * decisions", and its fields by kind and label. A form built in another way is
+ * told, not guessed at, and never sent.
  *
  * The apply tool reads the form again and posts it once, as Wilma's page
  * would. Wilma shows a saved form again, so a form that comes back says
@@ -15,20 +17,43 @@
 import { finnishDateString, SessionEndedError, type WilmaSession } from "@wilm-ai/wilma-client/core";
 import { WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { load, type Cheerio, type CheerioAPI } from "cheerio";
+import type { Cheerio } from "cheerio";
 import { z } from "zod";
 import { pageErrors, readForm, setField, type AnyNode, type WilmaForm } from "../node_modules/@wilm-ai/wilma-client/dist/parsers/forms.js";
-import { childOf, decisionsPage, isoDates, readPage, sameName, undecided, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
+import { childOf, decisionsPage, isoDates, pageOf, readPage, sameName, undecided, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
 import type { Vault } from "./vault.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { MaybeSentError, NOTHING_SENT, sendOnce, writeError } from "./writes.js";
 
+/**
+ * Where the leave form is known by its numbers, on that city's own Wilma only:
+ * on another one, the same numbers are other forms. In Helsinki the form is 314
+ * in Finnish and 618 in English, for the same child and with the same fields
+ * (26 December 2026).
+ */
+const KNOWN_WILMAS = new Map<string, { forms: string[]; fields: Map<string, string> }>([
+  ["https://helsinki.inschool.fi", { forms: ["314", "618"], fields: new Map([["pfield70", "first day"], ["pfield71", "last day"], ["pfield72", "reason"], ["pfield7", "guardian's name"]]) }],
+]);
+
+const hasKnownNumber = (form: NewForm, origin: string) => KNOWN_WILMAS.get(origin)?.forms.includes(form.id) ?? false;
+
 /** The names of the forms that this server knows, seen in Helsinki. */
 const LEAVE_FORMS = ["Lyhytaikainen poissaolo koulutyöstä", "Exemption from schoolwork"];
-const FIRST_DAY = ["First day of absence", "Poissaolo alkaa"];
-const LAST_DAY = ["Last day of absence", "Poissaolo päättyy"];
-const REASON = /\breason\b|\bsyy\b/i;
-const GUARDIANS_NAME = /\bname of the guardian\b|\bhuoltajan nimi\b/i;
+
+/** What the form asks, in its order: the kind of field, and its label as a whole. The reason's also by its word alone. */
+const QUESTIONS: { is: string; kind: string; labelled: (label: string) => boolean }[] = [
+  { is: "first day", kind: "date", labelled: oneOf("First day of absence", "Poissaolo alkaa") },
+  { is: "last day", kind: "date", labelled: oneOf("Last day of absence", "Poissaolo päättyy") },
+  { is: "reason", kind: "text", labelled: (label) => /\breason\b|syy\b/i.test(label) },
+  { is: "guardian's name", kind: "line", labelled: oneOf("Name of the guardian applying", "Lomakkeen täyttäjä") },
+];
+const KINDS = QUESTIONS.map((q) => q.kind).join(", ");
+
+/** Whether a label is one of these, also with a colon or a star after it */
+function oneOf(...known: string[]) {
+  return (label: string) => known.some((k) => sameName(k, label.replace(/[\s:*]+$/, "")));
+}
+
 const INSTRUCTIONS = ["Instructions", "Ohjeet"];
 
 export const leaveFormSchema = z.object({ student: z.string().min(1).describe("The child: name or student number.") });
@@ -53,6 +78,8 @@ export const applyLeaveSchema = z.strictObject({
 interface Asked {
   name: string;
   label: string;
+  /** What it's for, in English; only when this server knows it by its number or its label */
+  is?: string;
   /** date, text (several lines), line, or the form's own word for another kind */
   kind: string;
   required: boolean;
@@ -70,22 +97,27 @@ export interface LeaveForm {
 }
 
 /** The leave form's link, or why there isn't one to use. */
-export function chooseLeaveForm(forms: NewForm[]): NewForm | string {
-  const leave = forms.filter((f) => LEAVE_FORMS.some((name) => sameName(f.name, name)));
+export function chooseLeaveForm(forms: NewForm[], origin: string): NewForm | string {
+  const leave = forms.filter((f) => hasKnownNumber(f, origin) || LEAVE_FORMS.some((name) => sameName(f.name, name)));
   const names = (list: NewForm[]) => list.map((f) => `"${f.name}"`).join(", ");
   if (leave.length === 1) return leave[0];
   if (leave.length) return `Wilma offers ${leave.length} leave forms for this child (${names(leave)}), perhaps one for each school, and this server can't tell which is right. The user can apply in Wilma: Applications and decisions (Hakemukset ja päätökset).`;
   if (!forms.length) return "No links to new applications were found, which doesn't mean that Wilma offers none. The user can look in Wilma: Applications and decisions (Hakemukset ja päätökset).";
-  return `This server doesn't know which of Wilma's forms is for leave: ${names(forms)}. The user can apply in Wilma: Applications and decisions (Hakemukset ja päätökset).`;
+  return `This server doesn't know which of Wilma's forms is for leave: ${names(forms)}. One that's missing may be offered in Wilma in Finnish. The user can apply in Wilma: Applications and decisions (Hakemukset ja päätökset).`;
 }
 
+/** Whether a call names this form: as Wilma does now, or a known one as it's called in the other language. */
+const isCalled = (called: string, link: NewForm, origin: string) =>
+  sameName(called, link.name) || (hasKnownNumber(link, origin) && LEAVE_FORMS.some((name) => sameName(called, name)));
+
 /** Reads the form behind the link; null when the page doesn't have this child's form. */
-export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string): LeaveForm | null {
+export function readLeaveForm({ $, url, whole }: Page, link: NewForm, childName: string): LeaveForm | null {
   const noSlash = (path: string | undefined) => path?.replace(/\/$/, "");
   const path = noSlash(link.path.split("?")[0]);
   const found = $("form[action]").filter((_, f) => noSlash(URL.parse($(f).attr("action")!, url)?.pathname) === path);
   if (found.length !== 1) return null;
   const form = readForm($, found, url);
+  const numbered = KNOWN_WILMAS.get(new URL(url).origin)?.fields;
   const value = (name: string) => form.fields.filter(([n]) => n === name).map(([, v]) => v);
 
   const controls = found.find("input[name], select[name], textarea[name]").toArray().map((el) => ({ el: $(el), name: $(el).attr("name")! })).filter((c) => c.name);
@@ -94,9 +126,14 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
     const plain = el.is("textarea") ? "text" : el.is("select") ? "select" : typeOf(el) === "text" ? (el.attr("data-type") ?? "line") : typeOf(el);
     const label = $("label").filter((_, l) => $(l).attr("for") !== undefined && $(l).attr("for") === el.attr("id")).first();
     const maxLength = Number.parseInt(el.attr("maxlength") ?? "", 10);
+    const words = wordsOf((label.length ? label : el.closest("label")).clone().find("input, select, textarea, button").remove().end());
+    const labelled = QUESTIONS.find((q) => q.labelled(words));
+    const known = numbered ? QUESTIONS.find((q) => q.is === numbered.get(name)) : labelled;
+    const sure = known?.kind === plain && (!labelled || labelled === known);
     return {
       name,
-      label: wordsOf((label.length ? label : el.closest("label")).clone().find("input, select, textarea, button").remove().end()),
+      label: words,
+      ...(sure && { is: known.is }),
       kind: plain,
       required: el.is("[required]") || el.closest(".required").length > 0,
       ...(maxLength > 0 && plain !== "date" ? { maxLength } : {}),
@@ -105,13 +142,14 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
 
   const differs: string[] = [];
   const kinds = asks.map((a) => a.kind).join(", ");
-  if (kinds !== "date, date, text, line") differs.push(`it asks for ${kinds || "nothing"} instead of date, date, text, line`);
+  if (kinds !== KINDS) differs.push(`it asks for ${kinds || "nothing"} instead of ${KINDS}`);
   else {
-    if (!FIRST_DAY.some((l) => sameName(l, asks[0].label)) || !LAST_DAY.some((l) => sameName(l, asks[1].label))) differs.push("it isn't sure which date is the first day and which is the last day");
-    if (!REASON.test(asks[2].label)) differs.push("it isn't sure that the long field is for the reason");
-    if (!GUARDIANS_NAME.test(asks[3].label)) differs.push("it isn't sure that the last field is for the guardian's name");
+    const unsure = QUESTIONS.filter((q, i) => asks[i].is !== q.is).map((q) => q.is);
+    if (unsure.length) differs.push(`it isn't sure which field is for the ${unsure.join(" and the ")}`);
+    if (asks.some((a) => value(a.name).length !== 1)) differs.push("two of its fields have the same name");
     if (asks.some((a) => !a.required)) differs.push("not all of its fields are marked as required");
   }
+  if (!whole) differs.push("its page ended before its end");
   const own = ["formkey", "checkcode", "formid", "editid", "sid"];
   const hidden = controls.filter(({ el, name }) => el.is("input") && typeOf(el) === "hidden" && !own.includes(name)).length;
   if (hidden) differs.push(`it has ${hidden} hidden ${hidden === 1 ? "field" : "fields"} more`);
@@ -134,7 +172,7 @@ export async function leaveFormWith(access: Access, { student }: z.infer<typeof 
   const { who, session } = await childOf(access, student);
   const found = await decisionsPage(session);
   if (typeof found === "string") return textResult(found, true);
-  const link = chooseLeaveForm(found.forms);
+  const link = chooseLeaveForm(found.forms, session.origin);
   if (typeof link === "string") return textResult(link, true);
   const read = readLeaveForm(await readPage(session, link.path), link, who.name);
   if (!read) return textResult(`Wilma didn't show the leave form "${link.name}" where its link leads. The user can look in Wilma: Applications and decisions (Hakemukset ja päätökset).`, true);
@@ -165,9 +203,10 @@ function wrongArguments({ from, to, reason }: z.infer<typeof applyLeaveSchema>, 
 }
 
 /** Whether Wilma's answer shows this application saved: this form's, with a number of its own and what was sent. */
-function showsSaved($: CheerioAPI, url: string, link: NewForm, session: WilmaSession, sent: [string, string][]): boolean {
+function showsSaved({ $, url, whole }: Page, link: NewForm, session: WilmaSession, sent: [string, string][]): boolean {
+  if (!whole) return false;
   const found = $("form").filter((_, f) => $(f).find('input[name="formid"]').attr("value") === link.id);
-  if (!URL.parse(found.attr("action") ?? "", url)?.pathname.startsWith(session.getPrefixedPath("/forms/"))) return false;
+  if (found.length !== 1 || !URL.parse(found.attr("action") ?? "", url)?.pathname.startsWith(session.getPrefixedPath("/forms/"))) return false;
   const { fields } = readForm($, found, url);
   const value = (name: string) => fields.filter(([n]) => n === name).map(([, v]) => v).join("\n");
   return /^[1-9]\d*$/.test(value("editid")) && sent.every(([name, v]) => sameName(isoDates(value(name)), isoDates(v)));
@@ -211,9 +250,9 @@ export async function applyLeaveWith(
   about.child = who.name || args.student;
   const list = await decisionsPage(session);
   if (typeof list === "string") return no(list);
-  const link = chooseLeaveForm(list.forms);
+  const link = chooseLeaveForm(list.forms, session.origin);
   if (typeof link === "string") return no(link);
-  if (!sameName(link.name, args.form)) return no(`Wilma's leave form for this child is "${link.name}", not "${args.form}". Show the user which form it is.`);
+  if (!isCalled(args.form, link, session.origin)) return no(`Wilma's leave form for this child is "${link.name}", not "${args.form}". Show the user which form it is.`);
   const page = await readPage(session, link.path);
   const mark = session.sessionMark;
   const read = readLeaveForm(page, link, who.name);
@@ -234,7 +273,8 @@ export async function applyLeaveWith(
   const errorsBefore = pageErrors(page.$);
   const undecidedBefore = undecided(list.page, link.name);
 
-  const key = `${session.origin}/${who.studentNumber}/${link.id}`;
+  // Not the form's number: it may change with the language, and would let a second one through
+  const key = `${session.origin}/${who.studentNumber}`;
   const claim = await vault.claimLeave(key, about.login, args.looked_after?.trim() || undefined);
   if (!claim.ok) return no(claim.loginChanged ? "The Wilma login on this server changed before this could be sent. Ask the user whether they still want it." : heldBack(claim.last));
   about.sending = true;
@@ -245,12 +285,12 @@ export async function applyLeaveWith(
       const resp = await session.submit(read.form.action, fields);
       // The library has checked that the session is alive before it returns a 403
       if (resp.status === 403 || resp.status === 429) throw new WriteRefusedError(`Wilma answered HTTP ${resp.status}; nothing was changed.`);
-      const $ = load(await resp.text());
+      const answer = await pageOf(resp);
       if (resp.ok) {
-        const says = pageErrors($);
+        const says = pageErrors(answer.$);
         const error = says !== errorsBefore ? says : null;
-        if (!error && showsSaved($, resp.url, link, session, [...written, [guardian.name, read.guardian]])) return "Wilma saved it, and showed it with these days and this reason.";
-        if (error && readLeaveForm({ $, url: resp.url, whole: true }, link, who.name)?.differs.length === 0) throw new WriteRefusedError(`Wilma didn't take the application: ${error}`);
+        if (!error && showsSaved(answer, link, session, [...written, [guardian.name, read.guardian]])) return "Wilma saved it, and showed it with these days and this reason.";
+        if (error && readLeaveForm(answer, link, who.name)?.differs.length === 0) throw new WriteRefusedError(`Wilma didn't take the application: ${error}`);
       }
       const after = await decisionsPage(session);
       const undecidedAfter = typeof after === "string" ? null : undecided(after.page, link.name);
@@ -278,11 +318,11 @@ export async function applyLeaveWith(
 const finnishDay = (iso: string) => iso.split("-").reverse().join(".");
 
 function heldBack(last: { at: string; sent: boolean } | null): string {
-  if (!last) return "This server knows of no earlier application on this form for this child, so leave looked_after out.";
+  if (!last) return "This server knows of no earlier application for leave for this child, so leave looked_after out.";
   return [
     last.sent
-      ? `This server sent an application on this form at ${last.at}.`
-      : `This server started to send an application on this form at ${last.at}, and it isn't known whether Wilma took it.`,
+      ? `This server sent an application for this child's leave at ${last.at}.`
+      : `This server started to send an application for this child's leave at ${last.at}, and it isn't known whether Wilma took it.`,
     `This one wasn't sent. First ask the user to look in Wilma: ${IN_WILMA}. If they have looked and want this one sent too, such as for a second trip, call this again with looked_after "${last.at}".`,
   ].join(" ");
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { applyLeaveSchema, applyLeaveWith, forChild } from "../src/leave.js";
 import { Vault, type VaultStorage } from "../src/vault.js";
-import { FORMS, HEAD, LEAVE_ID, ROWS, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
+import { FINNISH_HEAD, FINNISH_ROWS, FORMS, HEAD, HELSINKI, LEAVE_ID, ROWS, SWEDISH, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
 import { wilmaPages, type Answer } from "./support/wilma-pages.js";
 
 const text = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
@@ -35,6 +35,7 @@ interface Setup {
   page?: FormPage | string;
   list?: Answer;
   now?: Date;
+  host?: string;
 }
 
 /** A Wilma that's asked again and again, and a server that remembers */
@@ -49,7 +50,7 @@ function school(setup: Setup = {}) {
     if (route.endsWith("/decisions")) return sent.length && at.after !== undefined ? at.after : route.includes("!101") ? at.list : listPage({ child: "102" });
     if (route.includes("/forms/")) return typeof at.page === "string" ? at.page : leavePage(route.includes("!101") ? at.page : { child: "102" });
     return undefined;
-  });
+  }, setup.host);
   const vault = vaultAt(() => at.now);
   const apply = async (args: Partial<Args> = {}) => {
     const all = { ...ARGS, ...args };
@@ -125,6 +126,127 @@ describe("applying for leave", () => {
   });
 });
 
+describe("applying for leave on a Finnish Wilma", () => {
+  const FORM = "Lyhytaikainen poissaolo koulutyöstä";
+  const list = (...rows: string[][]) => listPage({ finnish: true, body: table([...rows, ...FINNISH_ROWS], FINNISH_HEAD) });
+  const finnish = (answer: FormPage | Answer, after?: Answer) => {
+    const page = typeof answer === "object" && !(answer instanceof Error) && !("status" in answer) ? leavePage({ finnish: true, ...(answer as FormPage) }) : (answer as Answer);
+    const wilma = school({ list: listPage({ finnish: true }), page: { finnish: true }, answer: page, after });
+    return { ...wilma, apply: (args: Partial<Args> = {}) => wilma.apply({ form: FORM, ...args }) };
+  };
+
+  it("sends it, and knows the saved form again", async () => {
+    const { apply, sent } = finnish(SAVED);
+    expect((await apply()).data).toMatchObject({ done: true, form: FORM, guardian: "Liisa Virtanen", seen: expect.stringMatching(/^Wilma saved it/) });
+    expect(sent[0].slice(5)).toEqual([["pfield901", "07.01.2027"], ["pfield902", "08.01.2027"], ["pfield903", ARGS.reason], ["pfield904", "Liisa Virtanen"], ["savebtn", "Tallenna tiedot"]]);
+  });
+
+  it("finds it on the list", async () => {
+    const { apply } = finnish({}, list(["Kalevan koulu", FORM, "04.01.2027", "", "", ""]));
+    expect((await apply()).data).toMatchObject({ done: true, seen: expect.stringMatching(/one more application/) });
+  });
+
+  it("tells a refusal in Wilma's words", async () => {
+    const { said } = await finnish({ above: '<div class="alert alert-danger">Tarkista päivämäärät</div>' }).apply();
+    expect(said).toMatch(/Wilma refused it: .*Tarkista päivämäärät.*Nothing changed/);
+  });
+
+  it.each([
+    ["the form comes back", {}],
+    ["an error in a class that isn't known", { above: '<div class="virhe">Tarkista päivämäärät</div>' }],
+    ["words that say it's saved, and no saved form", { above: '<div class="alert alert-success">Tallennettu</div>' }],
+  ] as [string, FormPage][])("doesn't guess when %s", async (_what, page) => {
+    const { apply, requests } = finnish(page);
+    expect((await apply()).said).toMatch(UNKNOWN);
+    expect((await apply()).said).toMatch(/looked_after/);
+    expect(posts(requests)).toHaveLength(1);
+  });
+
+  it("doesn't guess either when the list is in words that it doesn't know", async () => {
+    const { apply } = finnish({}, listPage({ finnish: true, body: "<p>Ei hakemuksia.</p>" }));
+    expect((await apply()).said).toMatch(UNKNOWN);
+  });
+});
+
+describe("applying for leave on the form that's known by its numbers", () => {
+  const { host, fields } = HELSINKI;
+  const NAMES = { en: "Exemption from schoolwork", fi: "Lyhytaikainen poissaolo koulutyöstä", sv: SWEDISH.name };
+  const helsinki = (page: FormPage, name: string, more: { answer?: FormPage; after?: string; host?: string; id?: string } = {}) => {
+    const id = more.id ?? (page.finnish ? HELSINKI.finnishId : HELSINKI.id);
+    const list = (...rows: string[][]) => listPage({ forms: [["617", "Hakemus iltapäivätoimintaan"], [id, name]], body: table([...rows, ...ROWS], FINNISH_HEAD) });
+    return school({
+      host: more.host ?? host,
+      page: leavePage({ id, fields, ...page }),
+      list: list(),
+      answer: leavePage({ id, fields, ...page, ...(more.answer ?? SAVED) }),
+      after: more.after === undefined ? undefined : list(["Kalevan koulu", more.after, "04.01.2027", "", "", ""]),
+    });
+  };
+
+  it.each([
+    ["English", {}, NAMES.en, "618"],
+    ["Finnish", { finnish: true }, NAMES.fi, "314"],
+    ["Swedish", SWEDISH, NAMES.sv, "618"],
+  ] as [string, FormPage, string, string][])("sends it in %s", async (_what, page, name, id) => {
+    const { apply, sent, requests } = helsinki(page, name);
+    expect((await apply({ form: name })).data).toMatchObject({ done: true, form: name, seen: expect.stringMatching(/^Wilma saved it/) });
+    expect(sent[0].filter(([n]) => n.startsWith("pfield"))).toEqual([["pfield70", "07.01.2027"], ["pfield71", "08.01.2027"], ["pfield72", ARGS.reason], ["pfield7", "Liisa Virtanen"]]);
+    expect(posts(requests)).toEqual([`POST /!101/forms/${id}/new`]);
+    if (page.finnish) expect(sent[0].slice(-1)).toEqual([["savebtn", "Tallenna tiedot"]]);
+  });
+
+  // Seen in Helsinki: one child's form has another number and name in each language
+  it.each([
+    [{ finnish: true }, NAMES.fi, NAMES.en, "314"],
+    [{}, NAMES.en, NAMES.fi, "618"],
+  ] as [FormPage, string, string, string][])("takes the name in the other language, and says which form it sent: %j", async (page, now, shown, id) => {
+    const { apply, requests } = helsinki(page, now);
+    expect((await apply({ form: shown })).data).toMatchObject({ done: true, form: now });
+    expect(posts(requests)).toEqual([`POST /!101/forms/${id}/new`]);
+  });
+
+  it.each([
+    ["another form's name", "Hakemus iltapäivätoimintaan", undefined, host],
+    ["a name that isn't known", "Leave", undefined, host],
+    ["the other language's name where the number isn't known", NAMES.en, "700", host],
+    ["the other language's name on another Wilma", NAMES.en, undefined, "school.example"],
+  ])("sends nothing for %s", async (_what, form, id, on) => {
+    const { apply, requests } = helsinki({ finnish: true }, NAMES.fi, { id, host: on });
+    const { said } = await apply({ form });
+    expect(said).toContain(`"${NAMES.fi}", not "${form}"`);
+    expect(said).toMatch(/Nothing was sent to Wilma/);
+    expect(posts(requests)).toEqual([]);
+  });
+
+  it("holds a second one back also when the form has got another number", async () => {
+    const { at, apply, requests } = helsinki({}, NAMES.en, { answer: {} });
+    expect((await apply({ form: NAMES.en })).said).toMatch(UNKNOWN);
+    at.page = leavePage({ id: "314", fields, finnish: true });
+    at.after = listPage({ finnish: true, forms: [["314", NAMES.fi]] });
+    expect((await apply({ form: NAMES.fi })).said).toMatch(/isn't known whether Wilma took it.*looked_after/s);
+    expect(posts(requests)).toHaveLength(1);
+  });
+
+  it.each([
+    ["it was built anew", { ...SWEDISH, fields: ["pfield70", "pfield71", "pfield73", "pfield7"] }, host],
+    ["it has a field more", { extra: '<input type="text" name="pfield74">' }, host],
+    ["the days' labels are swapped", { labels: ["Last day of absence", "First day of absence"] }, host],
+    ["another Wilma has other questions under its numbers", { labels: ["Hoito alkaa", "Hoito päättyy"], reasonLabel: "Erityisruokavalio", guardianLabel: "Osoite" }, "school.example"],
+  ] as [string, FormPage, string][])("sends nothing when %s", async (_what, page, on) => {
+    const { apply, requests } = helsinki(page, NAMES.en, { host: on });
+    const { said } = await apply({ form: NAMES.en });
+    expect(said).toMatch(/isn't built as this server knows it.*Nothing was sent to Wilma/);
+    expect(posts(requests)).toEqual([]);
+  });
+
+  it("knows it on the list only by the name that Wilma's menu has", async () => {
+    expect((await helsinki(SWEDISH, NAMES.sv, { answer: {}, after: NAMES.sv }).apply({ form: NAMES.sv })).data?.seen).toMatch(/one more application/);
+    // The list has other words for it than the menu: it may be another form's
+    expect((await helsinki({ finnish: true }, NAMES.fi, { answer: {}, after: NAMES.fi }).apply({ form: NAMES.en })).data).toMatchObject({ done: true, form: NAMES.fi });
+    for (const form of [NAMES.fi, NAMES.en]) expect((await helsinki({ finnish: true }, NAMES.fi, { answer: {}, after: NAMES.en }).apply({ form })).said).toMatch(UNKNOWN);
+  });
+});
+
 describe("when Wilma took the application but doesn't show it", () => {
   const form = (page: FormPage = {}) => leavePage(page);
   it.each([
@@ -138,6 +260,9 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["another form's application comes back", { answer: form({ ...SAVED, formid: "42" }) }],
     ["a saved form with an error", { answer: form({ ...SAVED, above: '<div class="alert alert-danger">Virhe</div>' }) }],
     ["two forms", { answer: form(SAVED) + form(SAVED) }],
+    ["two forms that only together have what was sent", { answer: `${form({ ...SAVED, reason: "" })}`.replace("</form></main>", `</form><form action="${PATH}"><input name="formid" value="${LEAVE_ID}"><input name="pfield903" value="${SAVED.reason}"></form></main>`).replace(/<textarea[^>]*><\/textarea>/, "") }],
+    ["the saved form on a page that was cut short", { answer: form(SAVED).replace("</html>", "") }],
+    ["an error on a page that was cut short", { answer: form({ above: '<div class="alert alert-danger">Virhe</div>' }).replace("</html>", "") }],
     ["an error beside no form", { answer: '<html><div class="alert-danger">Virhe</div></html>' }],
     ["a maintenance page", { answer: "<html><h1>Huoltokatko</h1></html>" }],
     ["an empty page", { answer: "" }],
@@ -243,6 +368,8 @@ describe("what isn't sent", () => {
     ["a reason that's too long for the form", { reason: "Matka isovanhempien luo" }, { page: leavePage().replace('rows="4" maxlength="20000"', 'rows="4" maxlength="10"') }, /10 characters/],
     ["a form with a field more", {}, { page: { extra: '<div class="required"><label for="f-x">Diet</label><input type="text" name="pfield905" id="f-x"></div>' } }, /isn't built as this server knows/],
     ["a saved application instead of a new one", {}, { page: { editid: "777" } }, /isn't a new application/],
+    ["a form that was cut short", {}, { page: leavePage().replace("</html>", "") }, /ended before its end/],
+    ["both days in one field", {}, { page: leavePage().replace('name="pfield902"', 'name="pfield901"') }, /same name/],
     ["another child's form", {}, { page: { actionChild: "102" } }, /didn't show the leave form/],
     ["two leave forms", {}, { list: listPage({ forms: [[LEAVE_ID, "Exemption from schoolwork", "5"], [LEAVE_ID, "Exemption from schoolwork", "6"]] }) }, /2 leave forms/],
     ["no leave form", {}, { list: listPage({ forms: [FORMS[0]] }) }, /doesn't know which/],

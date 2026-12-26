@@ -48,7 +48,7 @@ export interface LoginInfo {
   savedAt: number;
 }
 
-/** An application for leave that was started for a child on a form. */
+/** An application for leave that was started for a child. */
 export interface LeaveSent {
   /** Finnish time to the second, which names it */
   at: string;
@@ -287,7 +287,7 @@ export class Vault {
   // ── Applications for leave ────────────────────────
 
   /**
-   * Takes the turn to send one application for `who` (a child on a form), kept
+   * Takes the turn to send one application for `who` (a child), kept
    * until settleLeave says how it ended. Refused while the last one's outcome
    * isn't known, or on the day it was sent, unless `lookedAfter` names it: the
    * user has looked in Wilma since. It then counts once. Refused also when the

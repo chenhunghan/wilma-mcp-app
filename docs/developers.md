@@ -25,25 +25,27 @@ What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki)
 
 `wilma_applications` (`src/applications.ts`) reads a child's `/decisions` page, and `wilma_leave_form` (`src/leave.ts`) the form for short leave, which `wilma_apply_leave` sends. `@wilm-ai/wilma-client` has nothing for these pages, so they use its session (`client["session"]`, private only in its types) and its form reader, which the package doesn't export.
 
-Nobody has called them on a real Wilma yet. The two that read were built from pages that a guardian saved, and give all of what those show. What's known, and from where:
+The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 December 2026: the list was the same as Wilma's page for two children. Applying hasn't been tried. What's known, and from where:
 
 | | Source |
 |---|---|
-| The list in English: one table, six columns, all rows in the page. A decision links to its own page, and may have no application | Helsinki, December 2026: a saved page with decided rows only |
-| The columns in Finnish, and a waiting application on the same list, with the link on its name | Pictures and text in a Kotka school's guide, 2024 |
+| The list in English and in Finnish: one table, six columns, all rows in the page. A decision links to its own page, and may have no application; an application may have no date | Helsinki, December 2026: seen, with decided rows only |
+| A waiting application on the same list, with the link on its name; the heading "Päätöksen päivämäärä" | Pictures and text in a Kotka school's guide, 2024 |
 | "Opiskelijalla ei ole hakemuksia tai päätöksiä." instead of an empty table | A picture in Parkano's guide, 2017 |
-| The leave form's fields, labels and hidden values, in English | Helsinki, December 2026: a saved page |
-| Its Finnish name and labels | Guides of two Helsinki schools, 2025 |
+| The leave form's name, fields, labels, hidden values, save button and "Ohjeet" / "Instructions", in Finnish and in English | Helsinki, December 2026: seen |
+| In Helsinki the forms on the page and their numbers change with the language chosen in Wilma, for one and the same child. The leave form is 314 in Finnish and 618 in English, with the same field numbers. Finnish has more forms than English | Helsinki, 26 December 2026: seen |
 | Days are written as `07.01.2027` | Read in the public scripts of Wilma's date picker, December 2026; not seen accepted |
 | After saving, Wilma stays on the form | Guides from Parkano and Kotka; its page not seen |
-| Not seen: the Finnish and Swedish pages themselves, a waiting row's markup, the empty page in English, a decision's own page, a list too long for one page, and anything that Wilma answers to a sent form | |
+| Not seen: Swedish pages, a waiting row's markup and what its decision cell has, whether a row keeps the name of the form it was sent on (we expect so, and count by that name), the empty page in English, a decision's own page, a list too long for one page, an error's markup, and anything that Wilma answers to a sent form | |
 
 - The list is taken only under headings that are known. A row that isn't understood is counted, never dropped without a word, and "none" is said only for the table without rows or for Wilma's own sentence. Otherwise the answer has `page`: the page's title and column headings without numbers and the children's names, and its elements and classes. It has none of the page's other words, so it can be passed on after a look at it.
-- Each city makes and numbers its own forms. So the leave form is found by its whole name among the page's links, never by its number, and checked by the kinds and labels of its fields. The form also shows the child's birthday, address and teacher: the tool never gives those.
+- Each city makes and numbers its own forms. Where the numbers are known (`KNOWN_WILMAS` in `src/leave.ts`, one line for each city's own host) the leave form is found by them, or by its whole name when its number is new, and its fields by their numbers. On every other host the form is found by its whole name and its fields by their labels, never by number.
+- Either way it must be built as expected: exactly the two dates, the reason and the name, in that order and of those kinds, all required, each name once, the hidden keys, the save button, and a page that didn't end in the middle. A known label on another field, such as the two days swapped, also stops it. `is` in the answer says what each field is for, beside Wilma's own label.
+- Two leave forms for one child are refused with an explanation: it isn't known which is right. The form also shows the child's birthday, address and teacher: the tool never gives those.
 
 ### Applying for leave
 
-`wilma_apply_leave` reads the list and the form again, and sends only when there's one leave form, it has the name and the guardian's name that the user agreed to, and it's built as this server knows it. It posts what a browser would: all that Wilma filled in, the two days, the reason (lines end with CRLF) and `savebtn`. What Wilma's answer means:
+`wilma_apply_leave` reads the list and the form again, and sends only when there's one leave form (in Helsinki either name will do: when the language changed since the form was shown, it's the same application, and the answer names the form that was sent), it has the name and the guardian's name that the user agreed to, and it's built as this server knows it. It posts what a browser would: all that Wilma filled in, the two days, the reason (lines end with CRLF) and `savebtn`. What Wilma's answer means:
 
 | Wilma's answer | The tool says |
 |---|---|
@@ -53,7 +55,7 @@ Nobody has called them on a real Wilma yet. The two that read were built from pa
 | The session had ended before Wilma took the form | nothing was sent |
 | Anything else, also the empty form, a page without errors, other statuses and a lost connection | it may have gone through; don't send again |
 
-The vault notes when an application was sent (`claimLeave`, model in `spec/leave-claim.ts`). It holds the next one for the same child and form back for the rest of that day in Finland, and for as long as an earlier one's outcome is unknown. Two trips can still be applied for on one day: the refusal gives the earlier one's time, and a call that names it in `looked_after`, once the user has looked in Wilma, goes through. Each time counts once, so a call that arrives twice sends one. Nothing is sent or noted when the Wilma login was deleted or replaced while the call ran.
+The vault notes when an application was sent (`claimLeave`, model in `spec/leave-claim.ts`). It holds the next one for the same child back, whatever the form's number, for the rest of that day in Finland, and for as long as an earlier one's outcome is unknown. Two trips can still be applied for on one day: the refusal gives the earlier one's time, and a call that names it in `looked_after`, once the user has looked in Wilma, goes through. Each time counts once, so a call that arrives twice sends one. Nothing is sent or noted when the Wilma login was deleted or replaced while the call ran.
 
 Siblings are often away on the same days. Each child has an application of its own, and one child's never holds back another's. An answer that isn't "done" begins with the child's name (`forChild`). Calls for two children at the same time both go through on one session. When Wilma had ended the session, and Cloudflare runs the calls in two places, only one may log in at a time: the other then answers that nothing was sent and that it can be tried again in a few seconds. So the description asks for one call after the other.
 
@@ -138,7 +140,7 @@ The aim is to give back to WilmAI rather than fork it. Candidates, each small an
 
 ### Output size
 
-Every conversation with this server starts with about **8,800 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 33 tool definitions (28,500 characters; the largest are `wilma_apply_leave`, `wilma_send_message` and `wilma_answer_invitation`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
+Every conversation with this server starts with about **8,800 tokens** of fixed context: the server instructions (2,504 characters; about 176 more, one line, while a copy's automatic updates are off) and the 33 tool definitions (28,600 characters; the largest are `wilma_apply_leave`, `wilma_send_message` and `wilma_answer_invitation`). Measured on a two-child family's real data (December 2026, sizes only), the trims in [aikarjal/wilmai#33](https://github.com/aikarjal/wilmai/pull/33) and [#34](https://github.com/aikarjal/wilmai/pull/34) took `wilma_list_news` from 9,263 to 4,032 characters, a week's `wilma_schedule` from 9,629 to 5,671 and `wilma_list_messages` from 7,106 to 4,969. Trims to shared JSON belong upstream, so the CLI and this server keep the same answers.
 
 ## Pages
 
@@ -171,7 +173,8 @@ The pages are for parents who don't know what a server is. `src/html.ts` has the
 - [ ] `wilma_invitation_slots` and `wilma_answer_invitation` on a real invitation (none was open during the winter break).
 - [ ] `wilma_send_reply` (a private answer) and `wilma_send_message` from this server on a real Wilma.
 - [ ] `wilma_report_absence` on a real sick day. Nobody has sent Wilma's absence form for real yet (see [Writes](#writes)).
-- [ ] `wilma_applications` and `wilma_leave_form` on a real Wilma, also with an application that waits for its decision.
+- [x] `wilma_applications` and `wilma_leave_form` on a real Wilma: Helsinki, in Finnish, 26 December 2026.
+- [ ] `wilma_applications` with an application that waits for its decision.
 - [ ] `wilma_apply_leave` for a real trip: whether Wilma takes the days as written, and what it shows after saving.
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] The Deploy to Cloudflare button end to end, and the one-time auto-update step in a copy (needs the repository to be public).

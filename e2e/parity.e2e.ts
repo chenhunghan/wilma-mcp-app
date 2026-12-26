@@ -94,6 +94,22 @@ const MISTAKES: Call[] = [
   ["wilma_no_such_tool"],
 ];
 
+/** The same pages in Finnish, for a child who hasn't applied yet. The form has another number then. */
+const eetu = { student: "Eetu" };
+const FINNISH_LEAVE = { ...LEAVE, form: "Lyhytaikainen poissaolo koulutyöstä" };
+const IN_FINNISH: Call[] = [
+  ["wilma_applications", eetu],
+  ["wilma_leave_form", eetu],
+  // Shown in English before
+  ["wilma_apply_leave", { ...LEAVE, ...eetu }],
+  ["wilma_applications", eetu],
+];
+const FINNISH_MISTAKES: Call[] = [
+  // Aino's was sent in English
+  ["wilma_apply_leave", FINNISH_LEAVE],
+  ["wilma_apply_leave", { ...LEAVE, ...eetu, form: "Hakemus iltapäivätoimintaan" }],
+];
+
 interface Side {
   client: Client;
   wilma: FakeWilma;
@@ -169,7 +185,8 @@ test("the local command and the deployed server answer the same", async ({ page,
   await logIn(page, deployed, async () => undefined);
   await logIn(page, local, (p) => choosePin(p, "1234"));
 
-  for (const [calls, wrong] of [[CALLS, false], [MISTAKES, true]] as const) {
+  for (const [calls, wrong] of [[CALLS, false], [MISTAKES, true], [IN_FINNISH, false], [FINNISH_MISTAKES, true]] as const) {
+    if (calls === IN_FINNISH) for (const { wilma } of sides) Object.assign(wilma.school, { applicationsInFinnish: true, withoutApplications: null });
     for (const call of calls) {
       const result = (await compare(JSON.stringify(call), (s) => answer(s, call))) as { isError?: boolean; error?: string };
       // So that two servers failing the same way don't pass for the same answer

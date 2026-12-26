@@ -4,8 +4,8 @@
  * offers. Reads only.
  *
  * @wilm-ai/wilma-client has nothing for these pages, so this reads them with
- * its session and its form reader. The list is known from Helsinki's page in
- * English (December 2026), and in Finnish only from schools' printed guides.
+ * its session and its form reader. The list is known from Helsinki's pages in
+ * English and Finnish (December 2026).
  * A page in any other form isn't guessed at: the answer says that it wasn't
  * understood and how it's built, without its words, so that this can be taught
  * to read it.
@@ -39,8 +39,9 @@ export async function childOf(access: Access, student: string) {
   return { who: { studentNumber: child.studentNumber, name: child.name }, session };
 }
 
-export async function readPage(session: WilmaSession, path: string): Promise<Page> {
-  const resp = await session.get(path);
+export const readPage = async (session: WilmaSession, path: string): Promise<Page> => pageOf(await session.get(path));
+
+export async function pageOf(resp: Awaited<ReturnType<WilmaSession["get"]>>): Promise<Page> {
   const html = await resp.text();
   return { $: load(html), url: resp.url, whole: /<\/html>/i.test(html) };
 }
@@ -89,19 +90,21 @@ function newForms({ $, url }: Page, session: WilmaSession): NewForm[] {
 }
 
 /**
- * Wilma's column headings → the answer's names. English as Helsinki's page has
- * them; Finnish from the guide of a school in Kotka (2024). Any other column
- * keeps Wilma's own heading.
+ * Wilma's column headings → the answer's names, as Helsinki's pages have them;
+ * "Päätöksen päivämäärä" from the guide of a school in Kotka (2024). Any other
+ * column keeps Wilma's own heading.
  */
 const COLUMNS = new Map([
   ["school", "school"], ["koulu", "school"],
   ["application", "form"], ["hakemus", "form"],
   ["application date", "applied"], ["hakemuksen pvm", "applied"],
   ["decision", "decision"], ["päätös", "decision"],
-  ["decision date", "decided"], ["päätöksen päivämäärä", "decided"],
+  ["decision date", "decided"], ["päätöksen pvm", "decided"], ["päätöksen päivämäärä", "decided"],
   ["decision valid", "valid"], ["päätöksen voimassaolo", "valid"],
 ]);
 const DATES = ["applied", "decided", "valid"];
+/** A day or two, with a dash between or beside them, and nothing else */
+const ONLY_DATES = /^(?:[–-] ?)?\d{1,2}\.\d{1,2}\.\d{4}(?: ?[–-](?: ?\d{1,2}\.\d{1,2}\.\d{4})?)?$/;
 
 /** What Wilma writes instead of a list, from Parkano's guide (2017). Its English words haven't been seen. */
 const EMPTY = "Opiskelijalla ei ole hakemuksia tai päätöksiä.";
@@ -136,7 +139,7 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Row[]; unrea
     const cells = $(tr).children("td, th").toArray().map((cell) => wordsOf($(cell)));
     const row: Row = {};
     // An empty cell is left out. A decision that the school made by itself has no application, and one that's waiting no decision.
-    cells.forEach((cell, i) => cell && (row[columns[i]] = DATES.includes(columns[i]) ? isoDates(cell) : cell));
+    cells.forEach((cell, i) => cell && (row[columns[i]] = DATES.includes(columns[i]) || ONLY_DATES.test(cell) ? isoDates(cell) : cell));
     if (cells.length === columns.length && (row.form || row.decision) && !$(tr).children("[colspan], [rowspan]").length) read.push(row);
     else unread += 1;
   }
