@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.1...wilma-mcp-app-v0.7.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **muse:** leave the list of tools to the server ([#35](https://github.com/chenhunghan/wilma-mcp-app/issues/35)) ([6401ed9](https://github.com/chenhunghan/wilma-mcp-app/commit/6401ed9d73b0481004208208a5cd8fc126de2aad))
+
 ## [0.7.1](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.7.0...wilma-mcp-app-v0.7.1) (2026-12-25)
 
 
