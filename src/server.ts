@@ -130,7 +130,7 @@ export function createServer(
     {
       title: "Applications and decisions",
       description:
-        "One child's applications and the school's decisions (Hakemukset ja päätökset), such as leave from school, in Wilma's own words. A row without decision: Wilma shows none yet. Without form: a decision made without an application. The school may send no message about a decision, so look now and then while one is awaited. newForms: what can be applied for, in the language Wilma answers in; a form that's missing may be offered in Wilma in Finnish. page comes only when Wilma's page wasn't understood: how it's built, for this server's developers.",
+        "One child's applications and the school's decisions (Hakemukset ja päätökset), such as leave from school, in Wilma's own words. waiting: Wilma shows no decision yet. Without form: a decision made without an application. The school may send no message about a decision, so look now and then while one is awaited. newForms: what can be applied for, in the language Wilma answers in; a form that's missing may be offered in Wilma in Finnish. page comes only when Wilma's page wasn't understood: how it's built, for this server's developers.",
       inputSchema: applicationsSchema,
       annotations: { title: "Applications and decisions", ...READ_ONLY },
     },

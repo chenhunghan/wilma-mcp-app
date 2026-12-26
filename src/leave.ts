@@ -276,7 +276,7 @@ export async function applyLeaveWith(
   const button = read.form.buttons.find((b) => b.name === "savebtn")!;
   const fields = [...written.reduce((all, [name, value]) => setField(all, name, value), read.form.fields), [button.name, button.value] as [string, string]];
   const errorsBefore = pageErrors(page.$);
-  const undecidedBefore = undecided(list.page, link.name);
+  const undecidedBefore = undecided(list, link.name);
 
   // Not the form's number: it may change with the language, and would let a second one through
   const key = `${session.origin}/${who.studentNumber}`;
@@ -298,7 +298,7 @@ export async function applyLeaveWith(
         if (error && readLeaveForm(answer, link, who.name)?.differs.length === 0) throw new WriteRefusedError(`Wilma didn't take the application: ${error}`);
       }
       const after = await decisionsPage(session);
-      const undecidedAfter = typeof after === "string" ? null : undecided(after.page, link.name);
+      const undecidedAfter = typeof after === "string" ? null : undecided(after, link.name);
       if (undecidedBefore !== null && undecidedAfter !== null && undecidedAfter > undecidedBefore) {
         return `Wilma's list now has one more application on this form that waits for a decision. The list doesn't show the days, so ask the user to check them in Wilma: ${IN_WILMA}.`;
       }

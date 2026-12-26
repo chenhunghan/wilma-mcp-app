@@ -25,20 +25,22 @@ What has been sent to a real Wilma (WilmAI Home's notes, October 2026, Helsinki)
 
 `wilma_applications` (`src/applications.ts`) reads a child's `/decisions` page, and `wilma_leave_form` (`src/leave.ts`) the form for short leave, which `wilma_apply_leave` sends. `@wilm-ai/wilma-client` has nothing for these pages, so they use its session (`client["session"]`, private only in its types) and its form reader, which the package doesn't export.
 
-The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 December 2026: the list was the same as Wilma's page for two children. Applying worked there on the same day, asked from Muse, as its user told us; what Wilma showed after saving wasn't noted. What's known, and from where:
+The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 December 2026: the list was the same as Wilma's page for two children. Applying worked there on the same day, asked from Muse: Wilma showed the saved form, so the tool answered "done" by the first row [below](#applying-for-leave). What's known, and from where:
 
 | | Source |
 |---|---|
-| The list in English and in Finnish: one table, six columns, all rows in the page. A decision links to its own page, and may have no application; an application may have no date | Helsinki, December 2026: seen, with decided rows only |
-| A waiting application on the same list, with the link on its name; the heading "Päätöksen päivämäärä" | Pictures and text in a Kotka school's guide, 2024 |
+| The list in English and in Finnish: one table, six columns, all rows in the page. A decision links to its own page, and may have no application; an application may have no date | Helsinki, December 2026: seen |
+| A waiting application is on the same list, with nothing in the three columns for the decision. The leave form's name has a short code before it there, such as "A1 Lyhytaikainen poissaolo koulutyöstä" (an invented code; what it means isn't known) | Helsinki, 26 December 2026: seen |
+| A waiting application has a link on its name; the heading "Päätöksen päivämäärä" | Pictures and text in a Kotka school's guide, 2024 |
 | "Opiskelijalla ei ole hakemuksia tai päätöksiä." instead of an empty table | A picture in Parkano's guide, 2017 |
 | The leave form's name, fields, labels, hidden values, save button and "Ohjeet" / "Instructions", in Finnish and in English | Helsinki, December 2026: seen |
 | In Helsinki the forms on the page and their numbers change with the language chosen in Wilma, for one and the same child. The leave form is 314 in Finnish and 618 in English, with the same field numbers. Finnish has more forms than English | Helsinki, 26 December 2026: seen |
 | Days are written as `07.01.2027` | Read in the public scripts of Wilma's date picker; Helsinki took an application with them, 26 December 2026 |
-| After saving, Wilma stays on the form | Guides from Parkano and Kotka; its page not seen |
-| Not seen: Swedish pages, a waiting row's markup and what its decision cell has, whether a row keeps the name of the form it was sent on (we expect so, and count by that name), the empty page in English, a decision's own page, a list too long for one page, an error's markup, and anything that Wilma answers to a sent form | |
+| After saving, Wilma shows the saved form, with a number of its own (`editid`) and the days, reason and guardian that were sent | Helsinki, 26 December 2026: seen by the tool |
+| Not seen: Swedish pages, the empty page in English, a decision's own page, a list too long for one page, an error's markup, and what Wilma answers when it doesn't take a form | |
 
 - The list is taken only under headings that are known. A row that isn't understood is counted, never dropped without a word, and "none" is said only for the table without rows or for Wilma's own sentence. Otherwise the answer has `page`: the page's title and column headings without numbers and the children's names, and its elements and classes. It has none of the page's other words, so it can be passed on after a look at it.
+- `waiting` is said only when the decision's cell has nothing in it, not even a picture, there's no day of a decision, and the page is whole.
 - Each city makes and numbers its own forms. Where the numbers are known (`KNOWN_WILMAS` in `src/leave.ts`, one line for each city's own host) the leave form is found by them, or by its whole name when its number is new, and its fields by their numbers. On every other host the form is found by its whole name and its fields by their labels, never by number.
 - Either way it must be built as expected: exactly the two dates, the reason and the name, in that order and of those kinds, all required, each name once, the hidden keys, the save button, and a page that didn't end in the middle. A known label on another field, such as the two days swapped, also stops it. `is` in the answer says what each field is for, beside Wilma's own label.
 - Two leave forms for one child are refused with an explanation: it isn't known which is right. The form also shows the child's birthday, address and teacher: the tool never gives those.
@@ -50,7 +52,7 @@ The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 Dec
 | Wilma's answer | The tool says |
 |---|---|
 | This form with a number of its own (`editid`), and our days, reason and guardian | done |
-| Something else, but the list has one more undecided application on this form than just before | done, and that the user should check the days: the list doesn't show them, and it may be the other guardian's |
+| Something else, but the list has one more undecided application on this form than just before | done, and that the user should check the days: the list doesn't show them, and it may be the other guardian's. A row counts when its name is the form's, or a code of one or two letters and digits and then the form's; not when Wilma offers another form with such a name |
 | The unsaved form (`editid` 0) with an error that wasn't there before; HTTP 403 while the session lives; HTTP 429 | refused, nothing changed |
 | The session had ended before Wilma took the form | nothing was sent |
 | Anything else, also the empty form, a page without errors, other statuses and a lost connection | it may have gone through; don't send again |
@@ -174,9 +176,9 @@ The pages are for parents who don't know what a server is. `src/html.ts` has the
 - [ ] `wilma_send_reply` (a private answer) and `wilma_send_message` from this server on a real Wilma.
 - [ ] `wilma_report_absence` on a real sick day. Nobody has sent Wilma's absence form for real yet (see [Writes](#writes)).
 - [x] `wilma_applications` and `wilma_leave_form` on a real Wilma: Helsinki, in Finnish, 26 December 2026.
-- [ ] `wilma_applications` with an application that waits for its decision.
-- [x] `wilma_apply_leave` on a real Wilma: Helsinki, in Finnish, 26 December 2026.
-- [ ] What Wilma shows after saving an application, and which of the tool's answers that gives.
+- [x] `wilma_applications` with an application that waits for its decision: Helsinki, 26 December 2026.
+- [x] `wilma_apply_leave` on a real Wilma: Helsinki, in Finnish, 26 December 2026. It answered "done" from the saved form.
+- [ ] `wilma_apply_leave` in another city, and when Wilma doesn't take the application.
 - [ ] ChatGPT and Muse connected to the same Worker, sharing the session. Muse's return address is on the known list (`agent.meta.ai/api/hatch/oauth/callback`).
 - [ ] The Deploy to Cloudflare button end to end, and the one-time auto-update step in a copy (needs the repository to be public).
 - [ ] Free-plan limits: subrequests (50 per call) and CPU time on a family with several children.
