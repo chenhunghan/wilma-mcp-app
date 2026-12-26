@@ -71,6 +71,9 @@ export interface FormPage {
   last?: string;
   reason?: string;
   labels?: [string, string];
+  guardianLabel?: string;
+  /** The first panel's heading */
+  heading?: string;
   buttons?: string;
   /** Above the form, such as an error */
   above?: string;
@@ -91,7 +94,7 @@ export function leavePage(o: FormPage = {}): string {
 <form class="form-common dock" action="/!${o.actionChild ?? child}/forms/${id}/new" method="post">
 <input type="hidden" name="formkey" value="page-key"><input type="hidden" name="checkcode" value="${o.checkcode ?? "A1B2"}">
 <input type="hidden" name="formid" id="formid" value="${o.formid ?? id}"><input type="hidden" name="editid" id="EditId" value="${o.editid ?? "0"}"><input type="hidden" name="sid" value="${o.sid ?? "5"}">
-<div class="panel"><div class="panel-body"><h1>Instructions</h1><div class="row">${group('<div class="paragraphs"><p>Use this form to apply for an absence.</p><p>Ask the teacher for the homework.</p></div>')}</div></div></div>
+<div class="panel"><div class="panel-body"><h1>${o.heading ?? (finnish ? "Ohjeet" : "Instructions")}</h1><div class="row">${group('<div class="paragraphs"><p>Use this form to apply for an absence.</p><p>Ask the teacher for the homework.</p></div>')}</div></div></div>
 <div class="panel"><div class="panel-body"><h1>Pupil’s information</h1><div class="row">
 ${group(`${label("Pupil", "pfield2")}<div id="f-pfield2">Virtanen Aino</div>`)}
 ${group('<label><p>Date of birth:</p></label><div class="paragraphs"><p>1.2.2018</p></div>')}
@@ -102,7 +105,7 @@ ${group('<label><p>Homeroom teacher:</p></label><div class="paragraphs"><p>Korho
 ${group(`${label("Application date", "pfield60")}<div id="f-pfield60">15.10.2026</div>`)}
 ${date(first, "pfield901", o.first)}${date(last, "pfield902", o.last)}
 ${group(`${label(finnish ? "Poissaolon syy" : "Reason for absence", "pfield903")}<textarea name="pfield903" id="f-pfield903" rows="4" maxlength="20000">${o.reason ?? ""}</textarea><span class="memocharcount">0 / 20000</span>`, true)}
-${group(`${label("Name of the guardian applying", "pfield904")}<input class="form-control text-field" type="text" maxlength="20000" name="pfield904" id="f-pfield904" value="${guardian}"><input type="hidden" name="" id="f-pfield904__default" value="${guardian}">`, true)}
+${group(`${label(o.guardianLabel ?? (finnish ? "Hakevan huoltajan nimi" : "Name of the guardian applying"), "pfield904")}<input class="form-control text-field" type="text" maxlength="20000" name="pfield904" id="f-pfield904" value="${guardian}"><input type="hidden" name="" id="f-pfield904__default" value="${guardian}">`, true)}
 ${o.extra ?? ""}</div></div></div>
 <div class="form-buttons">${o.buttons ?? '<input type="submit" class="btn btn-primary" name="savebtn" value="Save"><input type="submit" class="btn btn-default" name="cancelbtn" value="Cancel">'}</div></form></main>`,
     finnish ? "fi" : "en",

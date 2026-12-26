@@ -43,6 +43,11 @@ describe("applications and decisions", () => {
     expect(data.applications).toEqual([{ form: "Vapaa", decision: "Kyllä Laine", Info: "a", "Info 2": "b" }]);
   });
 
+  it("keeps every cell when a heading reads like the name for a repeated one", async () => {
+    const { data } = await list({ body: table([["Trip", "Yes", "a", "b", "c"]], ["Application", "Decision", "Info", "Info", "Info 2"]) });
+    expect(Object.values(data.applications[0])).toEqual(["Trip", "Yes", "a", "b", "c"]);
+  });
+
   it("says that there are none only with Wilma's own sign: a list without rows, or its words", async () => {
     const rowless = await list({ body: table([]) });
     expect(rowless.data).toMatchObject({ applications: [], notes: ["Wilma's list has no rows."] });
@@ -145,6 +150,13 @@ describe("applications and decisions", () => {
       expect(data.page.outline.length).toBeLessThan(1700);
       expect(data.page.outline).toMatch(/cut here$/);
     });
+  });
+
+  it("doesn't call a list empty when the page ended before its rows", async () => {
+    const { data, said } = await list(listPage().replace(/<tbody>[\s\S]*/, ""));
+    expect(data).not.toHaveProperty("applications");
+    expect(said).not.toMatch(/no rows/);
+    expect(data.notes.join(" ")).toMatch(/ended in the middle/);
   });
 
   it("doesn't say that Wilma offers no forms when it found no links", async () => {

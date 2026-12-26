@@ -50,6 +50,13 @@ describe("the leave form", () => {
     expect(data).not.toHaveProperty("instructions");
   });
 
+  it("gives the first panel's words only when its heading says that they're instructions", async () => {
+    const { data, said } = await form(leavePage({ heading: "Pupil’s information" }).replace("Use this form to apply for an absence.", "1.2.2018 Keksitty katu 1"));
+    expect(data).not.toHaveProperty("instructions");
+    expect(said).not.toMatch(/2018|Keksitty/);
+    expect((await form({ finnish: true })).data.instructions).toMatch(/^Use this form/);
+  });
+
   it.each(["Aino, use this form", "Use this for Ainon absence"])("leaves out instructions that name the child: %s", async (words) => {
     const { data } = await form(leavePage().replace("Use this form to apply", words));
     expect(data).not.toHaveProperty("instructions");
@@ -96,6 +103,8 @@ describe("the leave form", () => {
     ["fields that may stay empty", { optional: true }, /required/],
     ["no save button", { buttons: '<input type="submit" name="cancelbtn" value="Cancel">' }, /save button/],
     ["unknown labels", { labels: ["Alku", "Loppu"] as [string, string] }, /first day.*last day/],
+    ["another last field", { guardianLabel: "Address", guardian: "Keksitty katu 1" }, /guardian's name/],
+    ["a guardian's other detail", { guardianLabel: "Guardian's address" }, /guardian's name/],
     ["the days the other way round", { labels: ["Last day of absence", "First day of absence"] as [string, string] }, /first day.*last day/],
   ])("tells when the form isn't the one it knows: %s", async (_what, page, expected) => {
     const { data } = await form(page);

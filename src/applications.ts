@@ -121,14 +121,14 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Row[]; unrea
   const rows = table.find("tr").filter((_, tr) => $(tr).closest("table").is(table) && !$(tr).closest("tfoot").length).toArray();
   const at = rows.findIndex((tr) => $(tr).children("th").length > 0 && !$(tr).children("td").length);
   if (at === -1 || $(rows[at]).children("[colspan], [rowspan]").length) return null;
-  const seen = new Map<string, number>();
-  const columns = $(rows[at]).children("th").toArray().map((th, i) => {
+  const columns: string[] = [];
+  for (const [i, th] of $(rows[at]).children("th").toArray().entries()) {
     const heading = wordsOf($(th));
     const name = COLUMNS[heading.toLowerCase()] ?? (heading || `column ${i + 1}`);
-    const times = (seen.get(name) ?? 0) + 1;
-    seen.set(name, times);
-    return times > 1 ? `${name} ${times}` : name;
-  });
+    let own = name;
+    for (let n = 2; columns.includes(own); n += 1) own = `${name} ${n}`;
+    columns.push(own);
+  }
   if (!columns.includes("form") || !columns.includes("decision")) return null;
   const read: Row[] = [];
   let unread = at;
@@ -211,14 +211,15 @@ export async function applicationsWith(access: Access, { student }: z.infer<type
   const known = list !== null || saysEmpty;
   if (!known) notes.push("The page's list wasn't understood, so this child may have applications and decisions that aren't here. The user can look in Wilma.");
   else if (saysEmpty) notes.push(`Wilma says: "${EMPTY}"`);
-  else if (!rows.length && !unread) notes.push("Wilma's list has no rows.");
+  else if (!rows.length && !unread && page.whole) notes.push("Wilma's list has no rows.");
   if (unread) notes.push(`${unread} ${unread === 1 ? "row wasn't" : "rows weren't"} understood and ${unread === 1 ? "is" : "are"} left out. The user can look in Wilma.`);
   if (!page.whole) notes.push("The page ended in the middle, so something may be missing. It can be asked for again.");
   if (!forms.length) notes.push("No links to new applications were found, which doesn't mean that Wilma offers none.");
 
   return json({
     student: who,
-    ...(known && (rows.length || !unread) ? { applications: rows } : {}),
+    // An empty list only when it's sure that there are none
+    ...(known && (rows.length || (!unread && page.whole)) ? { applications: rows } : {}),
     ...(forms.length ? { newForms: forms.map((f) => f.name) } : {}),
     ...(notes.length ? { notes } : {}),
     ...(known && !unread ? {} : { page: layout(page, (await access.students()).map((s) => s.name)) }),

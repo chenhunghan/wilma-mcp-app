@@ -18,6 +18,8 @@ import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
 const LEAVE_FORMS = ["Lyhytaikainen poissaolo koulutyöstä", "Exemption from schoolwork"];
 const FIRST_DAY = ["First day of absence", "Poissaolo alkaa"];
 const LAST_DAY = ["Last day of absence", "Poissaolo päättyy"];
+const GUARDIANS_NAME = /\bname of the guardian\b|\bhuoltajan nimi\b/i;
+const INSTRUCTIONS = ["Instructions", "Ohjeet"];
 
 export const leaveFormSchema = z.object({ student: z.string().min(1).describe("The child: name or student number.") });
 
@@ -78,6 +80,7 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
   if (kinds !== "date, date, text, line") differs.push(`it asks for ${kinds || "nothing"} instead of date, date, text, line`);
   else {
     if (!FIRST_DAY.some((l) => sameName(l, asks[0].label)) || !LAST_DAY.some((l) => sameName(l, asks[1].label))) differs.push("it isn't sure which date is the first day and which is the last day");
+    if (!GUARDIANS_NAME.test(asks[3].label)) differs.push("it isn't sure that the last field is for the guardian's name");
     if (asks.some((a) => !a.required)) differs.push("not all of its fields are marked as required");
   }
   const own = ["formkey", "checkcode", "formid", "editid", "sid"];
@@ -88,9 +91,10 @@ export function readLeaveForm({ $, url }: Page, link: NewForm, childName: string
   if (["formkey", "checkcode", "sid"].some((n) => value(n).length !== 1 || !value(n)[0]) || (link.sid && link.sid !== value("sid")[0])) differs.push("its keys aren't as expected");
   if (!form.buttons.some((b) => b.name === "savebtn")) differs.push("it has no save button");
 
-  // Only the first panel, and only without labels: the next one has the child's birthday, address and teacher
+  // Only the panel that calls itself instructions, and only without labels: the next one has the child's birthday, address and teacher
   const first = found.find(".panel").first();
-  const told = first.find("label, input, textarea, select, [id^=f-]").length ? "" : wordsOf(first.find("p"));
+  const isInstructions = INSTRUCTIONS.some((name) => sameName(wordsOf(first.find("h1, h2, h3, h4").first()), name));
+  const told = !isInstructions || first.find("label, input, textarea, select, [id^=f-]").length ? "" : wordsOf(first.find("p"));
   const names = childName.toLowerCase().split(/[\s-]+/).filter(Boolean);
   const namesChild = (told.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []).some((word) => names.some((n) => word === n || word === `${n}n`));
   const instructions = namesChild ? "" : told;
