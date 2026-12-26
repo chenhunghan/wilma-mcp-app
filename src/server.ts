@@ -14,7 +14,7 @@ import {
   invitationSlotsWith,
 } from "./booking.js";
 import { calendarSchema, calendarWith } from "./calendar.js";
-import { leaveFormSchema, leaveFormWith } from "./leave.js";
+import { applyLeaveSchema, applyLeaveWith, forChild, leaveFormSchema, leaveFormWith } from "./leave.js";
 import {
   messageFormSchema,
   messageFormWith,
@@ -28,7 +28,7 @@ import {
   sendReplyWith,
 } from "./messaging.js";
 import { errorAnswer, logout, signInAnswer, withAccess } from "./wilma.js";
-import { ABSENCE_REPORTS, INVITATION_ANSWERS, MESSAGES, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
+import { ABSENCE_REPORTS, INVITATION_ANSWERS, LEAVE_APPLICATIONS, MESSAGES, WRITE_ANNOTATIONS, overWriteLimit } from "./writes.js";
 
 /** On this server, login happens on its web page and every connected app shares one Wilma session. */
 const SERVER_INSTRUCTIONS = `${INSTRUCTIONS}
@@ -130,7 +130,7 @@ export function createServer(
     {
       title: "Applications and decisions",
       description:
-        "One child's applications and the school's decisions (Hakemukset ja päätökset), such as leave from school, in Wilma's own words. A row without decision: Wilma shows none yet. Without form: a decision made without an application. The school may send no message about a decision, so look now and then while one is awaited. newForms: what can be applied for in Wilma. page comes only when Wilma's page wasn't understood: how it's built, for this server's developers.",
+        "One child's applications and the school's decisions (Hakemukset ja päätökset), such as leave from school, in Wilma's own words. A row without decision: Wilma shows none yet. Without form: a decision made without an application. The school may send no message about a decision, so look now and then while one is awaited. newForms: what can be applied for, in the language Wilma answers in; a form that's missing may be offered in Wilma in Finnish. page comes only when Wilma's page wasn't understood: how it's built, for this server's developers.",
       inputSchema: applicationsSchema,
       annotations: { title: "Applications and decisions", ...READ_ONLY },
     },
@@ -142,11 +142,24 @@ export function createServer(
     {
       title: "Leave application form",
       description:
-        "What the school's form asks when a child needs leave known in advance, such as a trip: its instructions, its fields and the guardian's name that Wilma fills in. Known by its name in Helsinki; elsewhere it lists the forms that Wilma offers. Changes nothing: the user applies in Wilma. For a sick child use wilma_absence_form.",
+        "What the school's form asks when a child needs leave known in advance, such as a trip: its instructions, its fields and the guardian's name that Wilma fills in. Known in Helsinki; elsewhere it may only list the forms that Wilma offers. Changes nothing; wilma_apply_leave sends it. For a sick child use wilma_absence_form.",
       inputSchema: leaveFormSchema,
       annotations: { title: "Leave application form", ...READ_ONLY },
     },
     async (args) => withAccess(env, origin, (a) => leaveFormWith(a, args)),
+  );
+
+  server.registerTool(
+    "wilma_apply_leave",
+    {
+      title: "Apply for leave",
+      description:
+        "Changes Wilma: applies to the school for one child's leave, on the form wilma_leave_form showed. The school decides; wilma_applications shows when. First show the user the child, the form, both days, the reason and the guardian's name, and call this only after they say yes. For several children, show all their applications together, ask once, then call once for each child, one after the other. Sent once, never retried: if the answer says it may have gone through, ask the user to look in Wilma instead of applying again.",
+      inputSchema: applyLeaveSchema,
+      annotations: { title: "Apply for leave", ...WRITE_ANNOTATIONS },
+    },
+    async (args) =>
+      forChild(args.student, vaultOf(env), async (about) => (await overWriteLimit(vaultOf(env), LEAVE_APPLICATIONS)) ?? withAccess(env, origin, (a) => applyLeaveWith(a, vaultOf(env), args, about))),
   );
 
   server.registerTool(

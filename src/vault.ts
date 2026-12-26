@@ -13,6 +13,7 @@
  * Objects). A plain class over a storage interface, so it's testable in Node.
  */
 import type { AuthRequest } from "@cloudflare/workers-oauth-provider";
+import { finnishDateString, finnishIsoString } from "@wilm-ai/wilma-client/core";
 import { Sealer, UnsealError, constantTimeEqual, randomId } from "./crypto.js";
 import { CODE_MS } from "./totp.js";
 import { sessionKeyV2 } from "./vendor/wilmai/session-keys.js";
@@ -46,6 +47,19 @@ export interface LoginInfo {
   twoStep: "none" | "key" | "code";
   savedAt: number;
 }
+
+/** An application for leave that was started for a child. */
+export interface LeaveSent {
+  /** Names it when it ends. Two can have the same time when the login was forgotten in between. */
+  id: string;
+  /** Finnish time to the second, which names it to the user */
+  at: string;
+  /** Wilma has it. False also while it's being sent, and for good when nobody knows. */
+  sent: boolean;
+}
+
+/** `last`: the one that holds it back. `loginChanged`: the login isn't the one that the call began with. */
+export type LeaveClaim = { ok: true; id: string } | { ok: false; last: LeaveSent | null; loginChanged?: true };
 
 /** A sign-in in progress on the authorize page or a one-time sign-in page. */
 export interface SignInTransaction {
@@ -272,6 +286,50 @@ export class Vault {
     });
   }
 
+  // ── Applications for leave ────────────────────────
+
+  /**
+   * Takes the turn to send one application for `who` (a child), kept
+   * until settleLeave says how it ended. Refused while the last one's outcome
+   * isn't known, or on the day it was sent, unless `lookedAfter` names it: the
+   * user has looked in Wilma since. It then counts once. Refused also when the
+   * login was forgotten or replaced since `login`, its version when the call began.
+   */
+  claimLeave(who: string, login: number, lookedAfter?: string): Promise<LeaveClaim> {
+    return this.serial(async () => {
+      if ((await this.loginVersion()) !== login) return { ok: false, last: null, loginChanged: true };
+      const noted = await this.leaveNotes(who);
+      const last = noted.at(-1) ?? null;
+      const now = new Date(this.now());
+      const at = finnishIsoString(now);
+      const holds = lookedAfter === undefined ? last && (!last.sent || last.at.startsWith(finnishDateString(now))) : last?.at !== lookedAfter;
+      if (holds || last?.at === at) return { ok: false, last };
+      const id = crypto.randomUUID();
+      await this.storage.put<LeaveSent[]>(`leave:${who}`, [...noted, { id, at, sent: false }]);
+      return { ok: true, id };
+    });
+  }
+
+  /**
+   * How the application claimed as `id` ended: Wilma has it, or nothing was
+   * sent. Not called when nobody knows. The ones before it are kept until one
+   * was sent: when it's refused, the last of them holds the next one back again.
+   */
+  settleLeave(who: string, id: string, sent: boolean): Promise<void> {
+    return this.serial(async () => {
+      const noted = await this.leaveNotes(who);
+      const i = noted.findIndex((n) => n.id === id);
+      if (i === -1) return;
+      const left = sent ? [{ ...noted[i], sent }, ...noted.slice(i + 1)] : noted.toSpliced(i, 1);
+      if (left.length) await this.storage.put<LeaveSent[]>(`leave:${who}`, left);
+      else await this.storage.delete(`leave:${who}`);
+    });
+  }
+
+  private async leaveNotes(who: string): Promise<LeaveSent[]> {
+    return (await this.storage.get<LeaveSent[]>(`leave:${who}`)) ?? [];
+  }
+
   /**
    * Reserves one Wilma login from a sign-in page before it's made, so parallel
    * requests can't run more than the limits: 5 per sign-in, 5 per one-time
@@ -489,7 +547,8 @@ export class Vault {
   /**
    * Settings' Forget: the login, plus everything that could still bring a
    * password back or start a sign-in: sign-ins in progress (one at the code
-   * step holds the password) and unused sign-in links.
+   * step holds the password) and unused sign-in links. And when leave was
+   * applied for, which names the child by its number.
    */
   forgetLogin(): Promise<void> {
     return this.serial(async () => {
@@ -497,6 +556,7 @@ export class Vault {
       await this.storage.delete("login-rejected");
       await this.deleteAll("tx:");
       await this.deleteAll("link:");
+      await this.deleteAll("leave:");
     });
   }
 

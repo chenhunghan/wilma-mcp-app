@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env.js";
 import { createServer } from "../src/server.js";
 
-async function connect() {
-  const server = createServer("test", {} as Env, "https://wilma.example.workers.dev");
+async function connect(env = {} as Env) {
+  const server = createServer("test", env, "https://wilma.example.workers.dev");
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: "test", version: "1" });
@@ -23,6 +23,7 @@ describe("MCP server", () => {
         "wilma_account",
         "wilma_answer_invitation",
         "wilma_applications",
+        "wilma_apply_leave",
         "wilma_calendar",
         "wilma_contacts",
         "wilma_find_school",
@@ -60,7 +61,7 @@ describe("MCP server", () => {
     // The calendar opens only invitations already read, so it changes nothing
     expect(tools.find((t) => t.name === "wilma_calendar")!.annotations?.readOnlyHint).toBe(true);
     // Tools that change Wilma say so, so apps ask before each call; their forms only read
-    for (const name of ["wilma_answer_invitation", "wilma_report_absence", "wilma_send_reply", "wilma_send_message"]) {
+    for (const name of ["wilma_answer_invitation", "wilma_report_absence", "wilma_apply_leave", "wilma_send_reply", "wilma_send_message"]) {
       const write = tools.find((t) => t.name === name)!;
       expect(write.annotations, name).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
     }
@@ -69,6 +70,29 @@ describe("MCP server", () => {
     }
     // Opening a message to answer it marks it read, as wilma_read_message does
     expect(tools.find((t) => t.name === "wilma_reply_form")!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+  });
+
+  it("asks for a turn under its kind's hourly limit before each change", async () => {
+    const counted: string[] = [];
+    const vault = { rateLimit: async (bucket: string) => (counted.push(bucket), { ok: false }), loginVersion: async () => 1 };
+    const client = await connect({ VAULT: { idFromName: (n: string) => n, get: () => vault } } as unknown as Env);
+    const student = "Aino";
+    const calls = {
+      wilma_answer_invitation: { student, message_id: 1, action: "decline" },
+      wilma_report_absence: { student, date: "2027-01-07", reason: "83" },
+      wilma_apply_leave: { student, form: "Leave", from: "2027-01-07", to: "2027-01-08", reason: "Trip", guardian: "Liisa Virtanen" },
+      wilma_send_reply: { student, message_id: 1, mode: "private", text: "Hei" },
+      wilma_send_message: { student, to: ["r_teacher=1"], recipients: ["Korhonen Sari"], subject: "Hei", text: "Hei" },
+    };
+    for (const [name, args] of Object.entries(calls)) {
+      const { content } = await client.callTool({ name, arguments: args });
+      expect((content as { text: string }[])[0].text, name).toMatch(/in the last hour, this server's limit. Nothing was sent/);
+    }
+    // Siblings' answers can't be mixed up, wherever they come from
+    const { content } = await client.callTool({ name: "wilma_apply_leave", arguments: calls.wilma_apply_leave });
+    expect((content as { text: string }[])[0].text).toMatch(/^Leave for Aino: /);
+    counted.pop();
+    expect(counted).toEqual(["invitation-answers", "absence-reports", "leave-applications", "messages", "messages"]);
   });
 
   it("finds schools without a login", async () => {

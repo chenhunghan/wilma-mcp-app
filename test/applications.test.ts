@@ -33,6 +33,19 @@ describe("applications and decisions", () => {
     expect(finnish.data).toEqual(english.data);
   });
 
+  it("knows the other name for the day of the decision", async () => {
+    const { data } = await list({ body: table(ROWS, FINNISH_HEAD.map((h) => (h === "Päätöksen pvm" ? "Päätöksen päivämäärä" : h))) });
+    expect(data.applications[1].decided).toBe("2026-09-04");
+  });
+
+  it("gives a date in a column that it doesn't know as the others, but no date inside words", async () => {
+    const cells = ["Vapaa", "Kyllä 4.9.2026", "14.9.2026", "14.9.2026 – 15.9.2026", "11.8.2025 -", "Kokous 1.9.2026", "31.2.2027", "–"];
+    const { data } = await list({ body: table([cells], ["Hakemus", "Päätös", "Käsitelty", "Aika", "Alkaen", "Huom", "Muu", "Tyhjä"]) });
+    expect(data.applications).toEqual([
+      { form: "Vapaa", decision: "Kyllä 4.9.2026", Käsitelty: "2026-09-14", Aika: "2026-09-14 – 2026-09-15", Alkaen: "2025-08-11 -", Huom: "Kokous 1.9.2026", Muu: "31.2.2027", Tyhjä: "–" },
+    ]);
+  });
+
   it("keeps a column that it doesn't know under Wilma's own heading, and a day that doesn't exist as it is", async () => {
     const { data } = await list({ body: table([["Vapaa", "Laine", "Hylätty", "31.2.2027", "Avaa"]], ["Hakemus", "Käsittelijä", "Päätös", "Päätöksen päivämäärä", ""]) });
     expect(data.applications).toEqual([{ form: "Vapaa", Käsittelijä: "Laine", decision: "Hylätty", decided: "31.2.2027", "column 5": "Avaa" }]);
@@ -41,6 +54,11 @@ describe("applications and decisions", () => {
   it("keeps two columns with the same heading apart, and a cell's parts", async () => {
     const { data } = await list({ body: table([["Vapaa", "<div>Kyllä</div><div>Laine</div>", "a", "b"]], ["Application", "Decision", "Info", "Info"]) });
     expect(data.applications).toEqual([{ form: "Vapaa", decision: "Kyllä Laine", Info: "a", "Info 2": "b" }]);
+  });
+
+  it("takes a heading for a word, also one that JavaScript's objects have", async () => {
+    const { data } = await list({ body: table([["Trip", "Yes", "a"]], ["Application", "Decision", "constructor"]) });
+    expect(data.applications).toEqual([{ form: "Trip", decision: "Yes", constructor: "a" }]);
   });
 
   it("keeps every cell when a heading reads like the name for a repeated one", async () => {

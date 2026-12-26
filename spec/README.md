@@ -34,5 +34,8 @@ Known and accepted (not modelled as rules):
   goes on for longer, and then gets more, also after a sixth was refused. The
   server-wide 10 in any 15 minutes still hold. The 5 per link don't renew:
   each still counts when the link ends.
+- While an application for leave is on its way, a second call is told that
+  nobody knows about it. A user who looks in Wilma at that moment, and says
+  yes to another, can send two.
 - A sign-in whose link another one used up stays stored, sealed, until its own
   15 minutes are over.
