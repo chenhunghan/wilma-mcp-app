@@ -146,8 +146,9 @@ function readTable($: CheerioAPI, table: Cheerio<AnyNode>): { rows: Listed[]; un
     const row: Row = {};
     // An empty cell is left out. A decision that the school made by itself has no application, and one that's waiting no decision.
     cells.forEach((cell, i) => cell && (row[columns[i]] = DATES.includes(columns[i]) || ONLY_DATES.test(cell) ? isoDates(cell) : cell));
-    // Nothing in the cell, also no picture. A row without a decision's words is read only with an application.
-    const bare = !$(elements[columns.indexOf("decision")]).children().length;
+    // No picture either: only the link without words that Wilma has there while an application waits.
+    // A row without a decision's words is read only with an application.
+    const bare = $(elements[columns.indexOf("decision")]).children().toArray().every((el) => $(el).is("a") && !$(el).children().length && Object.keys(el.attribs).join() === "href");
     const waiting = bare && columns.includes("decided") && Object.keys(row).every((name) => ["school", "form", "applied"].includes(name));
     if (cells.length === columns.length && (row.form || row.decision) && !$(tr).children("[colspan], [rowspan]").length) read.push({ row, waiting });
     else unread += 1;

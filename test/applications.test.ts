@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applicationsWith } from "../src/applications.js";
-import { FINNISH_HEAD, FORMS, HEAD, ROWS, listPage, table, type ListPage } from "./support/application-pages.js";
+import { FINNISH_HEAD, FORMS, HEAD, NO_DECISION, ROWS, listPage, table, type ListPage } from "./support/application-pages.js";
 import { wilmaPages, type Answer } from "./support/wilma-pages.js";
 
 const text = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
@@ -30,6 +30,11 @@ describe("applications and decisions", () => {
 
   it.each([
     ["only a space", " &nbsp;", "", true],
+    ["Wilma's link without words", NO_DECISION, "", true],
+    ["a link without words that has a title", '<a href="/!101/decisions/students/7001/view/9003" title="Myönnetty"></a>', "", false],
+    ["a link that looks like an icon", '<a href="/!101/decisions/students/7001/view/9003" class="icon-ok"></a>', "", false],
+    ["a picture in a link", '<a href="/!101/decisions/students/7001/view/9003"><img src="/ok.png" alt="Myönnetty"></a>', "", false],
+    ["Wilma's link and the day of a decision", NO_DECISION, "4.9.2026", false],
     ["a picture", '<img src="/ok.png" alt="Myönnetty">', "", false],
     ["an icon", '<span class="vismaicon vismaicon-ok" title="Myönnetty"></span>', "", false],
     ["an icon without words", '<i class="icon-ok"></i>', "", false],

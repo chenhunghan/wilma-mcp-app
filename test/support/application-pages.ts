@@ -39,14 +39,15 @@ export const table = (rows: string[][], head: string[] = HEAD) =>
 <tbody>${rows.map((r, i) => `<tr${i % 2 ? "" : ' class="odd"'}>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("\n")}</tbody></table></div>`;
 
 const view = (id: number, words: string) => `<a href="/!101/decisions/students/7001/view/${id}">${words}</a>`;
+/** What Wilma has under "Decision" while an application waits: a link without words (Helsinki, December 2026) */
+export const NO_DECISION = view(9003, "");
 /**
- * Waiting, decided, and decided by the school without an application. Seen: a
- * waiting row has nothing after the application's date, and the leave form's
- * name has a short code before it (here an invented one). The link on a
- * waiting application is from a guide.
+ * Waiting, decided, and decided by the school without an application, built
+ * as seen. The leave form's name has a short code before it (here an invented
+ * one), and is a link while the application waits.
  */
 export const ROWS = [
-  ["Kalevan koulu", '<a href="/!101/decisions/open/9003">A1 Exemption from <b>schoolwork</b></a>', "20.12.2026", "", "", ""],
+  ["Kalevan koulu", view(9003, "A1 Exemption from <b>schoolwork</b>"), "20.12.2026", NO_DECISION, "", ""],
   ["Kalevan koulu", "A1 Exemption from schoolwork", "03.09.2026", view(9002, "Exemption granted"), "04.09.2026", "14.9.2026 – 15.9.2026"],
   ["Kalevan koulu", "", "", view(9001, "Finnish as a second language"), "10.08.2025", "11.8.2025 –"],
 ];
