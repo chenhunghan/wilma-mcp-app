@@ -2,7 +2,7 @@ import { finnishIsoString } from "@wilm-ai/wilma-client/core";
 import { describe, expect, it, vi } from "vitest";
 import { applyLeaveSchema, applyLeaveWith, forChild } from "../src/leave.js";
 import { Vault, type VaultStorage } from "../src/vault.js";
-import { FINNISH_HEAD, FINNISH_ROWS, FORMS, HEAD, HELSINKI, LEAVE_ID, ROWS, SWEDISH, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
+import { FINNISH_HEAD, FINNISH_ROWS, FORMS, HEAD, HELSINKI, LEAVE_ID, NO_DECISION, ROWS, SWEDISH, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
 import { wilmaPages, type Answer } from "./support/wilma-pages.js";
 
 const text = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
@@ -14,7 +14,7 @@ type Args = typeof ARGS & { looked_after?: string };
 /** What Wilma shows after it saved the form */
 const SAVED: FormPage = { editid: "777", first: "07.01.2027", last: "08.01.2027", reason: "Matka isovanhempien luo" };
 /** As seen: a short code before the form's name, and nothing after the date */
-const WAITING = ["Kalevan koulu", "A1 Exemption from schoolwork", "04.01.2027", "", "", ""];
+const WAITING = ["Kalevan koulu", "A1 Exemption from schoolwork", "04.01.2027", NO_DECISION, "", ""];
 const oneMore = listPage({ body: table([WAITING, ...ROWS]) });
 
 function vaultAt(now: () => Date) {
@@ -121,7 +121,7 @@ describe("applying for leave", () => {
     expect(posts(requests)).toHaveLength(1);
   });
 
-  const named = (form: string, decision = "", forms = FORMS) => ({ answer: leavePage(), after: listPage({ forms, body: table([["Kalevan koulu", form, "04.01.2027", decision, "", ""], ...ROWS]) }) });
+  const named = (form: string, decision = NO_DECISION, forms = FORMS) => ({ answer: leavePage(), after: listPage({ forms, body: table([["Kalevan koulu", form, "04.01.2027", decision, "", ""], ...ROWS]) }) });
 
   it.each(["Exemption from schoolwork", "A1 Exemption from schoolwork", "b12  exemption from schoolwork"])("knows the form on the list as %s", async (name) => {
     expect((await school(named(name)).apply()).data?.seen).toMatch(/one more application/);
@@ -144,7 +144,7 @@ describe("applying for leave", () => {
   it("doesn't count when Wilma offers another form that's named so, code and all", async () => {
     const forms: [string, string][] = [...FORMS, ["43", "B2 Exemption from schoolwork"]];
     for (const name of ["B2 Exemption from schoolwork", "A1 Exemption from schoolwork"]) {
-      const { at, apply } = school(named(name, "", forms));
+      const { at, apply } = school(named(name, NO_DECISION, forms));
       at.list = listPage({ forms });
       expect((await apply()).said, name).toMatch(UNKNOWN);
     }

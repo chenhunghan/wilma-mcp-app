@@ -30,8 +30,8 @@ The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 Dec
 | | Source |
 |---|---|
 | The list in English and in Finnish: one table, six columns, all rows in the page. A decision links to its own page, and may have no application; an application may have no date | Helsinki, December 2026: seen |
-| A waiting application is on the same list, with nothing in the three columns for the decision. The leave form's name has a short code before it there, such as "A1 Lyhytaikainen poissaolo koulutyöstä" (an invented code; what it means isn't known) | Helsinki, 26 December 2026: seen |
-| A waiting application has a link on its name; the heading "Päätöksen päivämäärä" | Pictures and text in a Kotka school's guide, 2024 |
+| A waiting application is on the same list, with no words in the three columns for the decision. Under "Decision" it has a link without words, and the form's name is a link to the same page. The leave form's name has a short code before it there, such as "A1 Lyhytaikainen poissaolo koulutyöstä" (an invented code; what it means isn't known) | Helsinki, 26 and 27 December 2026: seen |
+| The heading "Päätöksen päivämäärä" | Text in a Kotka school's guide, 2024 |
 | "Opiskelijalla ei ole hakemuksia tai päätöksiä." instead of an empty table | A picture in Parkano's guide, 2017 |
 | The leave form's name, fields, labels, hidden values, save button and "Ohjeet" / "Instructions", in Finnish and in English | Helsinki, December 2026: seen |
 | In Helsinki the forms on the page and their numbers change with the language chosen in Wilma, for one and the same child. The leave form is 314 in Finnish and 618 in English, with the same field numbers. Finnish has more forms than English | Helsinki, 26 December 2026: seen |
@@ -40,7 +40,7 @@ The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 Dec
 | Not seen: Swedish pages, the empty page in English, a decision's own page, a list too long for one page, an error's markup, and what Wilma answers when it doesn't take a form | |
 
 - The list is taken only under headings that are known. A row that isn't understood is counted, never dropped without a word, and "none" is said only for the table without rows or for Wilma's own sentence. Otherwise the answer has `page`: the page's title and column headings without numbers and the children's names, and its elements and classes. It has none of the page's other words, so it can be passed on after a look at it.
-- `waiting` is said only of a row that looks as seen: nothing in any column but the school, the form and the application's date, not even a picture for the decision, in a list with a known column for the decision's date, on a page that is whole.
+- `waiting` is said only of a row that looks as seen: nothing in any column but the school, the form and the application's date, and for the decision at most a link with an address and nothing else (no words, picture, title or class), in a list with a known column for the decision's date, on a page that is whole.
 - Each city makes and numbers its own forms. Where the numbers are known (`KNOWN_WILMAS` in `src/leave.ts`, one line for each city's own host) the leave form is found by them, or by its whole name when its number is new, and its fields by their numbers. On every other host the form is found by its whole name and its fields by their labels, never by number.
 - Either way it must be built as expected: exactly the two dates, the reason and the name, in that order and of those kinds, all required, each name once, the hidden keys, the save button, and a page that didn't end in the middle. A known label on another field, such as the two days swapped, also stops it. `is` in the answer says what each field is for, beside Wilma's own label.
 - Two leave forms for one child are refused with an explanation: it isn't known which is right. The form also shows the child's birthday, address and teacher: the tool never gives those.
