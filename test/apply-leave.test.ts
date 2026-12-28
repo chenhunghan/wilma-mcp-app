@@ -2,7 +2,7 @@ import { finnishIsoString } from "@wilm-ai/wilma-client/core";
 import { describe, expect, it, vi } from "vitest";
 import { applyLeaveSchema, applyLeaveWith, forChild } from "../src/leave.js";
 import { Vault, type VaultStorage } from "../src/vault.js";
-import { FINNISH_HEAD, FINNISH_ROWS, FORMS, HEAD, HELSINKI, LEAVE_ID, NO_DECISION, ROWS, SWEDISH, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
+import { FINNISH_HEAD, FORMS, HEAD, HELSINKI, LEAVE_ID, NO_DECISION, ROWS, SWEDISH, leavePage, listPage, table, type FormPage } from "./support/application-pages.js";
 import { wilmaPages, type Answer } from "./support/wilma-pages.js";
 
 const text = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
@@ -111,62 +111,13 @@ describe("applying for leave", () => {
     const { apply } = school({ answer: leavePage({ ...SAVED, first: "7.1.2027", last: "8.1.2027" }) });
     expect((await apply()).data.seen).toMatch(/^Wilma saved it/);
   });
-
-  it("finds a new application on the list when the answer doesn't show it", async () => {
-    const { apply, requests } = school({ answer: { status: 303, location: "/!101/decisions" }, after: oneMore });
-    const { data } = await apply();
-    expect(data).toMatchObject({ done: true, from: "2027-01-07" });
-    // It may be the other guardian's, and the list has no days
-    expect(data.seen).toMatch(/one more application on this form.*doesn't show the days.*check/s);
-    expect(posts(requests)).toHaveLength(1);
-  });
-
-  const named = (form: string, decision = NO_DECISION, forms = FORMS) => ({ answer: leavePage(), after: listPage({ forms, body: table([["Kalevan koulu", form, "04.01.2027", decision, "", ""], ...ROWS]) }) });
-
-  it.each(["Exemption from schoolwork", "A1 Exemption from schoolwork", "b12  exemption from schoolwork"])("knows the form on the list as %s", async (name) => {
-    expect((await school(named(name)).apply()).data?.seen).toMatch(/one more application/);
-  });
-
-  it.each([
-    "Exemption from schoolwork, over 5 days",
-    "A1 Exemption from schoolwork, over 5 days",
-    "Interruption and exemption from schoolwork",
-    "No exemption from schoolwork",
-    "A Exemption from schoolwork",
-    "2027 Exemption from schoolwork",
-    "A1 B2 Exemption from schoolwork",
-    "A1Exemption from schoolwork",
-    "A1",
-  ])("doesn't take another name on the list for the form: %s", async (name) => {
-    expect((await school(named(name)).apply()).said).toMatch(UNKNOWN);
-  });
-
-  it("doesn't count when Wilma offers another form that's named so, code and all", async () => {
-    const forms: [string, string][] = [...FORMS, ["43", "B2 Exemption from schoolwork"]];
-    for (const name of ["B2 Exemption from schoolwork", "A1 Exemption from schoolwork"]) {
-      const { at, apply } = school(named(name, NO_DECISION, forms));
-      at.list = listPage({ forms });
-      expect((await apply()).said, name).toMatch(UNKNOWN);
-    }
-  });
-
-  it("doesn't count one whose decision is a picture", async () => {
-    expect((await school(named("A1 Exemption from schoolwork", '<img src="/no.png" alt="Hylätty">')).apply()).said).toMatch(UNKNOWN);
-  });
-
-  it("counts a list that was empty before", async () => {
-    const empty = listPage({ body: "<p>Opiskelijalla ei ole hakemuksia tai päätöksiä.</p>" });
-    const { apply } = school({ list: empty, answer: leavePage(), after: listPage({ body: table([WAITING]) }) });
-    expect((await apply()).data?.done).toBe(true);
-  });
 });
 
 describe("applying for leave on a Finnish Wilma", () => {
   const FORM = "Lyhytaikainen poissaolo koulutyöstä";
-  const list = (...rows: string[][]) => listPage({ finnish: true, body: table([...rows, ...FINNISH_ROWS], FINNISH_HEAD) });
-  const finnish = (answer: FormPage | Answer, after?: Answer) => {
+  const finnish = (answer: FormPage | Answer) => {
     const page = typeof answer === "object" && !(answer instanceof Error) && !("status" in answer) ? leavePage({ finnish: true, ...(answer as FormPage) }) : (answer as Answer);
-    const wilma = school({ list: listPage({ finnish: true }), page: { finnish: true }, answer: page, after });
+    const wilma = school({ list: listPage({ finnish: true }), page: { finnish: true }, answer: page });
     return { ...wilma, apply: (args: Partial<Args> = {}) => wilma.apply({ form: FORM, ...args }) };
   };
 
@@ -174,11 +125,6 @@ describe("applying for leave on a Finnish Wilma", () => {
     const { apply, sent } = finnish(SAVED);
     expect((await apply()).data).toMatchObject({ done: true, form: FORM, guardian: "Liisa Virtanen", seen: expect.stringMatching(/^Wilma saved it/) });
     expect(sent[0].slice(5)).toEqual([["pfield901", "07.01.2027"], ["pfield902", "08.01.2027"], ["pfield903", ARGS.reason], ["pfield904", "Liisa Virtanen"], ["savebtn", "Tallenna tiedot"]]);
-  });
-
-  it("finds it on the list", async () => {
-    const { apply } = finnish({}, list(["Kalevan koulu", `A1 ${FORM}`, "04.01.2027", "", "", ""]));
-    expect((await apply()).data).toMatchObject({ done: true, seen: expect.stringMatching(/one more application/) });
   });
 
   it("tells a refusal in Wilma's words", async () => {
@@ -196,25 +142,18 @@ describe("applying for leave on a Finnish Wilma", () => {
     expect((await apply()).said).toMatch(/looked_after/);
     expect(posts(requests)).toHaveLength(1);
   });
-
-  it("doesn't guess either when the list is in words that it doesn't know", async () => {
-    const { apply } = finnish({}, listPage({ finnish: true, body: "<p>Ei hakemuksia.</p>" }));
-    expect((await apply()).said).toMatch(UNKNOWN);
-  });
 });
 
 describe("applying for leave on the form that's known by its numbers", () => {
   const { host, fields } = HELSINKI;
   const NAMES = { en: "Exemption from schoolwork", fi: "Lyhytaikainen poissaolo koulutyöstä", sv: SWEDISH.name };
-  const helsinki = (page: FormPage, name: string, more: { answer?: FormPage; after?: string; host?: string; id?: string } = {}) => {
+  const helsinki = (page: FormPage, name: string, more: { answer?: FormPage; host?: string; id?: string } = {}) => {
     const id = more.id ?? (page.finnish ? HELSINKI.finnishId : HELSINKI.id);
-    const list = (...rows: string[][]) => listPage({ forms: [["617", "Hakemus iltapäivätoimintaan"], [id, name]], body: table([...rows, ...ROWS], FINNISH_HEAD) });
     return school({
       host: more.host ?? host,
       page: leavePage({ id, fields, ...page }),
-      list: list(),
+      list: listPage({ forms: [["617", "Hakemus iltapäivätoimintaan"], [id, name]], body: table(ROWS, FINNISH_HEAD) }),
       answer: leavePage({ id, fields, ...page, ...(more.answer ?? SAVED) }),
-      after: more.after === undefined ? undefined : list(["Kalevan koulu", `A1 ${more.after}`, "04.01.2027", "", "", ""]),
     });
   };
 
@@ -273,13 +212,6 @@ describe("applying for leave on the form that's known by its numbers", () => {
     expect(said).toMatch(/isn't built as this server knows it.*Nothing was sent to Wilma/);
     expect(posts(requests)).toEqual([]);
   });
-
-  it("knows it on the list only by the name that Wilma's menu has", async () => {
-    expect((await helsinki(SWEDISH, NAMES.sv, { answer: {}, after: NAMES.sv }).apply({ form: NAMES.sv })).data?.seen).toMatch(/one more application/);
-    // The list has other words for it than the menu: it may be another form's
-    expect((await helsinki({ finnish: true }, NAMES.fi, { answer: {}, after: NAMES.fi }).apply({ form: NAMES.en })).data).toMatchObject({ done: true, form: NAMES.fi });
-    for (const form of [NAMES.fi, NAMES.en]) expect((await helsinki({ finnish: true }, NAMES.fi, { answer: {}, after: NAMES.en }).apply({ form })).said).toMatch(UNKNOWN);
-  });
 });
 
 describe("when Wilma took the application but doesn't show it", () => {
@@ -294,6 +226,7 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["another child's application comes back", { answer: form({ ...SAVED, actionChild: "102" }) }],
     ["another form's application comes back", { answer: form({ ...SAVED, formid: "42" }) }],
     ["a saved form with an error", { answer: form({ ...SAVED, above: '<div class="alert alert-danger">Virhe</div>' }) }],
+    ["another school's application comes back", { answer: form(SAVED).replace('name="sid" value="5"', 'name="sid" value="6"') }],
     ["two forms", { answer: form(SAVED) + form(SAVED) }],
     ["two forms that only together have what was sent", { answer: `${form({ ...SAVED, reason: "" })}`.replace("</form></main>", `</form><form action="${PATH}"><input name="formid" value="${LEAVE_ID}"><input name="pfield903" value="${SAVED.reason}"></form></main>`).replace(/<textarea[^>]*><\/textarea>/, "") }],
     ["a saved form with the name in two parts", { answer: form({ ...SAVED, guardian: "Liisa" }).replace("</form></main>", '<input name="pfield904" value="Virtanen"></form></main>') }],
@@ -311,13 +244,12 @@ describe("when Wilma took the application but doesn't show it", () => {
     ["HTTP 500 with the saved form", { answer: { status: 500, body: form(SAVED) } }],
     ["HTTP 503", { answer: { status: 503 } }],
     ["a lost connection", { answer: new TypeError("fetch failed") }],
-    ["the list can't be read afterwards", { answer: form(), after: { status: 500 } }],
-    ["the list is closed afterwards", { answer: form(), after: { status: 403 } }],
-    ["the list is cut short afterwards", { answer: form(), after: oneMore.replace("</html>", "") }],
-    ["the list has a row that isn't understood", { answer: form(), after: listPage({ body: table([WAITING, ["x"], ...ROWS]) }) }],
-    ["the list wasn't understood before", { list: listPage({ body: "<ul><li>Hakemus</li></ul>" }), answer: form(), after: oneMore }],
-    ["the new row is another form's", { answer: form(), after: listPage({ body: table([["Kalevan koulu", "Application for after-school activities", "04.01.2027", "", "", ""], ...ROWS]) }) }],
-    ["the new row is a decision", { answer: form(), after: listPage({ body: table([["Kalevan koulu", "A1 Exemption from schoolwork", "04.01.2027", "Rejected", "04.01.2027", ""], ...ROWS]) }) }],
+    // The new row can be the other guardian's, and the list has no days
+    ["one more waits on the list, and the form comes back empty", { answer: form(), after: oneMore }],
+    ["one more waits on the list, and other days come back", { answer: form({ ...SAVED, first: "09.01.2027" }), after: oneMore }],
+    ["one more waits on the list, and another guardian comes back", { answer: form({ ...SAVED, guardian: "Pekka Virtanen" }), after: oneMore }],
+    ["one more waits on the list, after a redirect to it", { answer: { status: 303, location: "/!101/decisions" }, after: oneMore }],
+    ["one more waits on the list, after HTTP 500", { answer: { status: 500 }, after: oneMore }],
   ] as [string, Setup][])("says that it isn't known, and sends no second one: %s", async (_what, setup) => {
     const { at, apply, requests } = school(setup);
     const { result, said } = await apply();

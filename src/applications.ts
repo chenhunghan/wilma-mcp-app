@@ -216,21 +216,6 @@ function readList({ $ }: Page): { rows: Listed[]; unread: number; saysEmpty: boo
   return saysEmpty ? { rows: [], unread: 0, saysEmpty } : null;
 }
 
-/** Whether a name on the list is this form's: the same, or after a short code, such as "A1 Exemption from schoolwork" (seen in Helsinki). */
-const isNamed = (listed: string, form: string) => sameName(listed, form) || sameName(listed.replace(/^[a-zåäö]{1,2}\d{1,2} /i, ""), form);
-
-/**
- * How many applications on this form wait for a decision. Null when the page
- * isn't sure to show them all, or offers another form that's named so with a
- * code: then it isn't known whose a row is.
- */
-export function undecided({ page, forms }: { page: Page; forms: NewForm[] }, form: string): number | null {
-  const list = readList(page);
-  if (!list || list.unread || !page.whole) return null;
-  if (forms.some((f) => !sameName(f.name, form) && isNamed(f.name, form))) return null;
-  return list.rows.filter(({ row, waiting }) => waiting && isNamed(row.form, form)).length;
-}
-
 export async function applicationsWith(access: Access, { student }: z.infer<typeof applicationsSchema>): Promise<CallToolResult> {
   const { who, session } = await childOf(access, student);
   const found = await decisionsPage(session);

@@ -52,10 +52,9 @@ The two that read were called on a real Wilma in Helsinki, in Finnish, on 26 Dec
 | Wilma's answer | The tool says |
 |---|---|
 | This form with a number of its own (`editid`), and our days, reason and guardian | done |
-| Something else, but the list has one more undecided application on this form than just before | done, and that the user should check the days: the list doesn't show them, and it may be the other guardian's. A row counts when its name is the form's, or a code of one or two letters and digits and then the form's; not when Wilma offers another form with such a name |
 | The unsaved form (`editid` 0) with an error that wasn't there before; HTTP 403 while the session lives; HTTP 429 | refused, nothing changed |
 | The session had ended before Wilma took the form | nothing was sent |
-| Anything else, also the empty form, a page without errors, other statuses and a lost connection | it may have gone through; don't send again |
+| Anything else, also the empty form, a page without errors, one more application on the list (it may be the other guardian's, and the list shows no days), other statuses, a redirect that asks for the form again and a lost connection | it may have gone through; don't send again |
 
 The vault notes when an application was sent (`claimLeave`, model in `spec/leave-claim.ts`). It holds the next one for the same child back, whatever the form's number, for the rest of that day in Finland, and for as long as an earlier one's outcome is unknown. Two trips can still be applied for on one day: the refusal gives the earlier one's time, and a call that names it in `looked_after`, once the user has looked in Wilma, goes through. Each time counts once, so a call that arrives twice sends one. Nothing is sent or noted when the Wilma login was deleted or replaced while the call ran.
 

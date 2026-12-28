@@ -11,8 +11,8 @@
  *
  * The apply tool reads the form again and posts it once, as Wilma's page
  * would. Wilma shows a saved form again, so a form that comes back says
- * nothing by itself: "done" needs the saved application, or one more on the
- * list. The vault holds a second application back (Vault.claimLeave).
+ * nothing by itself, and one more application on the list can be the other
+ * guardian's: "done" needs the saved application. The vault holds a second application back (Vault.claimLeave).
  */
 import { finnishDateString, SessionEndedError, type WilmaSession } from "@wilm-ai/wilma-client/core";
 import { WriteRefusedError, WriteUnconfirmedError } from "@wilm-ai/wilma-client/write";
@@ -20,7 +20,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { Cheerio } from "cheerio";
 import { z } from "zod";
 import { pageErrors, readForm, setField, type AnyNode, type WilmaForm } from "../node_modules/@wilm-ai/wilma-client/dist/parsers/forms.js";
-import { childOf, decisionsPage, isoDates, pageOf, readPage, sameName, undecided, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
+import { childOf, decisionsPage, isoDates, pageOf, readPage, sameName, wordsOf, type Access, type NewForm, type Page } from "./applications.js";
 import type { Vault } from "./vault.js";
 import { json, textResult } from "./vendor/wilmai/mcp-tools.js";
 import { MaybeSentError, NOTHING_SENT, sendOnce, writeError } from "./writes.js";
@@ -204,11 +204,13 @@ function wrongArguments({ from, to, reason }: z.infer<typeof applyLeaveSchema>, 
 }
 
 /** Whether Wilma's answer shows this application saved: this form's, with a number of its own and what was sent. */
-function showsSaved({ $, url, whole }: Page, link: NewForm, session: WilmaSession, sent: [string, string][]): boolean {
+function showsSaved({ $, url, whole }: Page, link: NewForm, session: WilmaSession, sent: [string, string][], sid: string | undefined): boolean {
   if (!whole) return false;
   const found = $("form").filter((_, f) => $(f).find('input[name="formid"]').attr("value") === link.id);
   if (found.length !== 1 || !URL.parse(found.attr("action") ?? "", url)?.pathname.startsWith(session.getPrefixedPath("/forms/"))) return false;
   const { fields } = readForm($, found, url);
+  // A child can have two schools
+  if (fields.some(([n, v]) => n === "sid" && v !== sid)) return false;
   // Two values under one name aren't what was sent, also when they look like it together
   const shows = (name: string, right: (value: string) => boolean) => {
     const values = fields.filter(([n]) => n === name).map(([, v]) => v);
@@ -276,7 +278,6 @@ export async function applyLeaveWith(
   const button = read.form.buttons.find((b) => b.name === "savebtn")!;
   const fields = [...written.reduce((all, [name, value]) => setField(all, name, value), read.form.fields), [button.name, button.value] as [string, string]];
   const errorsBefore = pageErrors(page.$);
-  const undecidedBefore = undecided(list, link.name);
 
   // Not the form's number: it may change with the language, and would let a second one through
   const key = `${session.origin}/${who.studentNumber}`;
@@ -294,13 +295,8 @@ export async function applyLeaveWith(
       if (resp.ok) {
         const says = pageErrors(answer.$);
         const error = says !== errorsBefore ? says : null;
-        if (!error && showsSaved(answer, link, session, [...written, [guardian.name, read.guardian]])) return "Wilma saved it, and showed it with these days and this reason.";
+        if (!error && showsSaved(answer, link, session, [...written, [guardian.name, read.guardian]], fields.find(([n]) => n === "sid")?.[1])) return "Wilma saved it, and showed it with these days and this reason.";
         if (error && readLeaveForm(answer, link, who.name)?.differs.length === 0) throw new WriteRefusedError(`Wilma didn't take the application: ${error}`);
-      }
-      const after = await decisionsPage(session);
-      const undecidedAfter = typeof after === "string" ? null : undecided(after, link.name);
-      if (undecidedBefore !== null && undecidedAfter !== null && undecidedAfter > undecidedBefore) {
-        return `Wilma's list now has one more application on this form that waits for a decision. The list doesn't show the days, so ask the user to check them in Wilma: ${IN_WILMA}.`;
       }
       throw new WriteUnconfirmedError("Wilma didn't show whether it took the application.");
     });
