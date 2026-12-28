@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.9.2...wilma-mcp-app-v0.9.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* call an application for leave done only when Wilma shows it saved ([#46](https://github.com/chenhunghan/wilma-mcp-app/issues/46)) ([d6c6246](https://github.com/chenhunghan/wilma-mcp-app/commit/d6c624635791508128e125397c6dc9939ae7185d))
+
 ## [0.9.2](https://github.com/chenhunghan/wilma-mcp-app/compare/wilma-mcp-app-v0.9.1...wilma-mcp-app-v0.9.2) (2026-12-27)
 
 
