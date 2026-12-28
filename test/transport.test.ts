@@ -1,7 +1,8 @@
-import { DOWNLOAD_TIMEOUT_MS } from "@wilm-ai/wilma-client/core";
+import { DOWNLOAD_TIMEOUT_MS, WilmaClient } from "@wilm-ai/wilma-client/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env.js";
 import { OutsideFinlandError, outsideFinland, rayColo, workersTransport } from "../src/transport.js";
+import { MaybeSentError, sendOnce } from "../src/writes.js";
 import { fetchExternalFile } from "../src/wilma.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -57,6 +58,25 @@ describe("workersTransport", () => {
     const wrapped = new Error("fetch failed", { cause: new Error("network", { cause: inner }) });
     expect(outsideFinland(wrapped)).toBe(inner);
     expect(outsideFinland(new Error("other"))).toBeNull();
+  });
+});
+
+describe("a form that Wilma answers with a redirect", () => {
+  it.each([307, 308, 303])("is sent once: HTTP %i", async (status) => {
+    const posts: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, { method }: RequestInit) => {
+      const { pathname } = new URL(url);
+      if (pathname === "/login" && method === "GET") return new Response('<input type="hidden" name="SESSIONID" value="s">');
+      if (pathname === "/login") return new Response(null, { status: 303, headers: { Location: "/", "Set-Cookie": "Wilma2SID=s; Path=/" } });
+      if (method !== "POST") return new Response("<html></html>");
+      posts.push(pathname);
+      return new Response(null, { status, headers: { Location: "/!102/forms/41/new" } });
+    });
+    const client = await WilmaClient.login({ baseUrl: "https://school.example", username: "u", password: "p" }, undefined, { transport: workersTransport(new Set()) });
+    const sent = sendOnce(() => client.forStudent("101")["session"].submit("/forms/41/new", { a: "b" }));
+    if (status === 303) await sent;
+    else await expect(sent).rejects.toBeInstanceOf(MaybeSentError);
+    expect(posts).toEqual(["/!101/forms/41/new"]);
   });
 });
 
