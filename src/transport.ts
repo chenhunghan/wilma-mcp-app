@@ -97,7 +97,7 @@ export function workersTransport(allowed: Set<string>): WilmaTransport {
       sent.taken = !loggedOut(resp, req.url);
       sent.redirected = sent.taken && resp.status >= 300 && resp.status < 400;
     }
-    if (isForm(req.method, req.url) && (resp.status === 307 || resp.status === 308)) {
+    if (isForm(req.method, req.url) && (resp.status === 307 || resp.status === 308) && !loggedOut(resp, req.url)) {
       // The client would follow these by sending the form again, up to ten times
       await resp.body?.cancel();
       throw new Error(`Wilma answered HTTP ${resp.status} and asked for the form to be sent again`);

@@ -80,6 +80,11 @@ describe("a form that Wilma answers with a redirect", () => {
   });
 });
 
+it("still tells that a form wasn't sent when a 307 leads to the login page", async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 307, headers: { Location: "/login" } }));
+  await expect(workersTransport(new Set())({ ...request, method: "POST", url: "https://school.example/!101/forms/41/new" })).resolves.toMatchObject({ status: 307 });
+});
+
 describe("a file on another site", () => {
   const FILE = "https://files.example/a.pdf";
   const PDF = { headers: { "Content-Type": "application/pdf" } };
